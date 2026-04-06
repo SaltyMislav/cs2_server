@@ -4,7 +4,7 @@ Understanding and tuning the network configuration for optimal tournament play.
 
 ## Default Tournament Settings
 
-These are configured in `cfg/server.cfg`:
+Configured in `cfg/server.cfg`:
 
 ```
 sv_maxrate 0              // No rate limit (client decides)
@@ -71,28 +71,84 @@ sv_maxupdaterate 128
 ```
 More forgiving for players with unstable connections.
 
-## Server Hardware Recommendations
+## Port Configuration
 
+This setup runs 2 server instances from a single CS2 installation:
+
+| Port | Protocol | Instance | Purpose |
+|------|----------|----------|---------|
+| 27015 | UDP | Server 1 | Game traffic |
+| 27020 | UDP | Server 1 | GOTV spectators |
+| 27025 | UDP | Server 2 | Game traffic |
+| 27030 | UDP | Server 2 | GOTV spectators |
+| 27080 | TCP | Dashboard | Webhook receiver (localhost only) |
+
+### Windows Firewall
+
+If players can't connect, ensure CS2 is allowed through Windows Firewall:
+
+```powershell
+# Run as Administrator
+netsh advfirewall firewall add rule name="CS2 Server 1" dir=in action=allow protocol=UDP localport=27015
+netsh advfirewall firewall add rule name="CS2 GOTV 1" dir=in action=allow protocol=UDP localport=27020
+netsh advfirewall firewall add rule name="CS2 Server 2" dir=in action=allow protocol=UDP localport=27025
+netsh advfirewall firewall add rule name="CS2 GOTV 2" dir=in action=allow protocol=UDP localport=27030
+```
+
+### Changing Ports
+
+Ports are configured in the dashboard under **Settings**. Default values:
+
+- Server 1: Game 27015, GOTV 27020
+- Server 2: Game 27025, GOTV 27030
+
+If you change ports in the dashboard, the start commands will use the new values automatically.
+
+For command-line launches:
+```powershell
+# Windows
+.\scripts\start_server.ps1 -Instance 1  # Uses ports from dashboard settings
+
+# Or override directly
+$env:CS2_PORT=27035; .\scripts\start_server.ps1 -Instance 1
+```
+
+## Hardware Recommendations
+
+### Single Server Instance
 | Component | Minimum | Recommended |
 |-----------|---------|-------------|
 | CPU | 2 cores @ 3.0GHz | 4 cores @ 3.5GHz+ |
 | RAM | 4 GB | 8 GB |
 | Disk | 50 GB SSD | 100 GB NVMe |
 | Network | 100 Mbps | 1 Gbps |
-| Location | Same region as players | Same city/datacenter |
+
+### Dual Server Instances (Running 2 Matches)
+| Component | Minimum | Recommended |
+|-----------|---------|-------------|
+| CPU | 4 cores @ 3.0GHz | 6+ cores @ 3.5GHz+ |
+| RAM | 8 GB | 16 GB |
+| Disk | 50 GB SSD | 100 GB NVMe |
+| Network | 100 Mbps | 1 Gbps |
+
+Running 2 instances doubles CPU and RAM usage. Each CS2 server instance typically uses 1-2 CPU cores and 2-4 GB RAM.
 
 ## Monitoring Performance
 
-Use these commands to monitor server performance:
+### From Dashboard
+The **Servers** page shows real-time CPU time and memory usage for each running instance.
+
+### From RCON
 ```
 rcon status              // Shows tickrate, player count, map
 rcon net_status          // Network statistics
 ```
 
-Key metrics to watch:
+### Key Metrics
 - **Server FPS**: Should match tickrate (64+). Drops indicate CPU bottleneck.
 - **Choke**: Packets server couldn't send. Indicates bandwidth issue.
 - **Loss**: Packets that didn't arrive. Indicates network quality issue.
+- **Memory**: Each instance uses ~2-4 GB. Watch for leaks over long sessions.
 
 ## Player-Side Settings
 

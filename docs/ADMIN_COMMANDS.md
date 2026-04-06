@@ -1,6 +1,23 @@
 # Admin Commands Reference
 
-Quick reference for tournament server administration.
+Quick reference for tournament server administration. Commands can be run from the **Dashboard RCON console**, in-game console, or server terminal.
+
+## Dashboard Quick Commands
+
+The **RCON** page in the dashboard includes one-click buttons for common commands:
+
+| Button | Command | Description |
+|--------|---------|-------------|
+| status | `status` | Show connected players, map, tickrate |
+| get5_status | `get5_status` | Current match state |
+| listbackups | `get5_listbackups` | List round backups |
+| endmatch | `get5_endmatch` | End the current match |
+| forceready | `get5_forceready` | Force all teams to ready up |
+| unpause | `mp_unpause_match 1` | Force unpause |
+| tv_status | `tv_status` | GOTV status |
+| bot_kick | `bot_kick` | Remove all bots |
+| practice | `exec practice.cfg` | Enable practice mode |
+| dust2 | `changelevel de_dust2` | Switch to Dust 2 |
 
 ## Get5 Commands
 
@@ -10,7 +27,7 @@ Quick reference for tournament server administration.
 | `get5_loadmatch <file>` | Load a match config from file |
 | `get5_loadmatch_url <url>` | Load a match config from URL |
 | `get5_endmatch` | End the current match |
-| `get5_status` | Show current match status |
+| `get5_status` | Show current match status (JSON) |
 | `get5_forceready` | Force all teams to ready up |
 
 ### Player Management
@@ -34,36 +51,46 @@ Quick reference for tournament server administration.
 
 ## Player Chat Commands
 
+These commands are typed by players in the in-game chat:
+
 | Command | Description |
 |---------|-------------|
 | `!ready` / `.ready` | Mark team as ready |
 | `!unready` | Mark team as not ready |
-| `!pause` / `!tac` | Request tactical timeout |
-| `!tech` | Request technical pause |
-| `!unpause` | Unpause (both teams needed) |
-| `!stay` | Keep current side (after knife) |
-| `!swap` | Switch sides (after knife) |
-| `!stop` | Request round restore (both teams needed) |
+| `!pause` / `!tac` | Request tactical timeout (30s, max 4 per team) |
+| `!tech` | Request technical pause (admin approval needed) |
+| `!unpause` | Unpause (both teams must agree) |
+| `!stay` | Keep current side (after knife round win) |
+| `!swap` | Switch sides (after knife round win) |
+| `!stop` | Request round restore (both teams must agree) |
 
 ## RCON Essentials
 
-Connect to RCON first:
+### Connecting to RCON
+
+**From Dashboard:** Go to RCON page > select Server tab > click Connect
+
+**From in-game console:**
 ```
 rcon_password "your_password"
 ```
 
+**Server 1:** port 27015 (default)
+**Server 2:** port 27025
+
+### Common Commands
 | Command | Description |
 |---------|-------------|
-| `rcon status` | Show connected players |
-| `rcon changelevel <map>` | Change map |
+| `rcon status` | Show connected players, map, tickrate |
+| `rcon changelevel <map>` | Change map (e.g., `changelevel de_inferno`) |
 | `rcon kick <name>` | Kick a player |
-| `rcon say <message>` | Send server message |
+| `rcon say <message>` | Send server-wide message |
 | `rcon exec <file>` | Execute a config file |
 | `rcon mp_restartgame 1` | Restart the current round |
 
 ## SourceMod Admin Commands
 
-Requires admin flags set in `admins_simple.ini`.
+Requires admin flags set in `addons/sourcemod/configs/admins_simple.ini`.
 
 | Command | Description | Flag |
 |---------|-------------|------|
@@ -75,6 +102,19 @@ Requires admin flags set in `admins_simple.ini`.
 | `sm_who` | List connected players with SteamIDs | b |
 | `sm_admin` | Open admin menu | b |
 
+### Admin Flag Reference
+```
+a - Reserved              j - Chat commands
+b - Generic admin         k - Vote commands
+c - Kick players          l - Password (reserved)
+d - Ban players           m - RCON commands
+e - Unban players         n - sv_cheats access
+f - Slay players          o-t - Custom flags
+g - Change map            z - Root (all permissions)
+h - Change cvars
+i - Execute configs
+```
+
 ## Config Execution
 
 | Command | Description |
@@ -82,18 +122,24 @@ Requires admin flags set in `admins_simple.ini`.
 | `rcon exec server.cfg` | Reload base server config |
 | `rcon exec live.cfg` | Force match-live settings |
 | `rcon exec warmup.cfg` | Force warmup settings |
-| `rcon exec practice.cfg` | Enable practice mode |
+| `rcon exec practice.cfg` | Enable practice mode (WARNING: enables sv_cheats) |
 | `rcon exec forceunpause` | Force unpause match |
+| `rcon exec gamemode_competitive.cfg` | Reload competitive ruleset |
+| `rcon exec overtime.cfg` | Apply overtime settings |
 
 ## GOTV Commands
 
 | Command | Description |
 |---------|-------------|
-| `tv_status` | Show GOTV status |
-| `tv_record <filename>` | Manual demo recording |
+| `tv_status` | Show GOTV status (enabled, delay, clients) |
+| `tv_record <filename>` | Start manual demo recording |
 | `tv_stoprecord` | Stop manual recording |
-| `tv_clients` | List connected GOTV clients |
+| `tv_clients` | List connected GOTV spectators |
 | `tv_delay <seconds>` | Change broadcast delay |
+
+### GOTV Ports
+- Server 1 GOTV: **27020**
+- Server 2 GOTV: **27030**
 
 ## Useful Diagnostic Commands
 
@@ -103,5 +149,22 @@ rcon net_status                // Network info
 rcon plugin_print              // Loaded Metamod plugins
 rcon sm plugins list           // Loaded SourceMod plugins
 rcon meta list                 // Metamod plugin list
-rcon get5_status               // Current match state
+rcon get5_status               // Current match state (JSON)
 ```
+
+## Dashboard-Specific Operations
+
+These operations are only available through the Electron dashboard:
+
+| Page | Action |
+|------|--------|
+| **Servers** | Start/stop either server instance, view CPU/memory usage |
+| **Servers** | Start Both / Stop Both buttons |
+| **Matches** | Create match configs via UI form (no JSON editing) |
+| **Matches** | One-click load config onto Server 1 or Server 2 |
+| **Scoreboard** | Live score display, webhook event feed |
+| **Stats** | Browse and view player stats from completed matches |
+| **Logs** | Real-time log viewer for either server |
+| **Demos** | Browse/delete demos, open folder in Explorer |
+| **Webhooks** | Start/stop local webhook receiver, configure external webhook |
+| **Settings** | Configure server path, RCON passwords, ports |
