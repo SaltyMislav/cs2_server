@@ -1,0 +1,33 @@
+# Demos (large binary files)
+*.dem
+demos/*.dem
+
+# Logs
+logs/*.log
+logs/*.json
+*.log
+
+# Round backups
+addons/sourcemod/get5/backup/*.cfg
+
+# Secrets - NEVER commit these
+*.secret
+*.env
+.env
+rcon_password.txt
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Node.js
+dashboard/node_modules/
+dashboard/dist/
+dashboard/out/
+
+# Editor files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

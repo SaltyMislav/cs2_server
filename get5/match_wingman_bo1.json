@@ -1,0 +1,44 @@
+{
+  "_comment": "Wingman 2v2 Best of 1 Match Template",
+  "matchid": "wingman_bo1_001",
+  "num_maps": 1,
+  "clinch_series": true,
+  "players_per_team": 2,
+  "coaches_per_team": 0,
+  "min_players_to_ready": 2,
+  "min_spectators_to_ready": 0,
+  "skip_veto": false,
+  "veto_first": "team1",
+  "side_type": "knife",
+  "map_sides": ["knife"],
+  "wingman": true,
+  "maplist": [],
+  "map_pool": [
+    "de_inferno",
+    "de_nuke",
+    "de_overpass",
+    "de_vertigo",
+    "de_dust2"
+  ],
+  "team1": {
+    "name": "Team Alpha",
+    "tag": "ALPHA",
+    "flag": "US",
+    "players": {
+      "76561198000000001": "Player1",
+      "76561198000000002": "Player2"
+    }
+  },
+  "team2": {
+    "name": "Team Bravo",
+    "tag": "BRAVO",
+    "flag": "EU",
+    "players": {
+      "76561198000000011": "Player1",
+      "76561198000000012": "Player2"
+    }
+  },
+  "cvars": {
+    "hostname": "Tournament Server - Wingman Bo1"
+  }
+}

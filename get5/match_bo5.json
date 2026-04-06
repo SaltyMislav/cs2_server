@@ -1,0 +1,59 @@
+{
+  "_comment": "Best of 5 Match Template - Replace team info and matchid before loading",
+  "_veto_process": "Bo5 veto: Team1 ban, Team2 ban, Team1 pick, Team2 pick, Team1 pick, Team2 pick, remaining map is decider",
+  "matchid": "bo5_001",
+  "num_maps": 5,
+  "clinch_series": true,
+  "players_per_team": 5,
+  "coaches_per_team": 1,
+  "coaches_must_ready": true,
+  "min_players_to_ready": 5,
+  "min_spectators_to_ready": 0,
+  "skip_veto": false,
+  "veto_first": "team1",
+  "side_type": "knife",
+  "map_sides": ["knife", "knife", "knife", "knife", "knife"],
+  "maplist": [],
+  "map_pool": [
+    "de_ancient",
+    "de_anubis",
+    "de_dust2",
+    "de_inferno",
+    "de_mirage",
+    "de_nuke",
+    "de_vertigo"
+  ],
+  "team1": {
+    "name": "Team Alpha",
+    "tag": "ALPHA",
+    "flag": "US",
+    "players": {
+      "76561198000000001": "Player1",
+      "76561198000000002": "Player2",
+      "76561198000000003": "Player3",
+      "76561198000000004": "Player4",
+      "76561198000000005": "Player5"
+    },
+    "coaches": {
+      "76561198000000006": "Coach1"
+    }
+  },
+  "team2": {
+    "name": "Team Bravo",
+    "tag": "BRAVO",
+    "flag": "EU",
+    "players": {
+      "76561198000000011": "Player1",
+      "76561198000000012": "Player2",
+      "76561198000000013": "Player3",
+      "76561198000000014": "Player4",
+      "76561198000000015": "Player5"
+    },
+    "coaches": {
+      "76561198000000016": "Coach1"
+    }
+  },
+  "cvars": {
+    "hostname": "Tournament Server - Bo5"
+  }
+}

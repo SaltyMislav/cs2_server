@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CS2 Tournament Dashboard</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar Navigation -->
+    <nav class="sidebar">
+      <div class="sidebar-header">
+        <h1>CS2</h1>
+        <span class="subtitle">Tournament</span>
+      </div>
+      <ul class="nav-list">
+        <li><a href="#" class="nav-link active" data-page="servers">
+          <span class="nav-icon">&#9654;</span> Servers
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="rcon">
+          <span class="nav-icon">&#62;&gt;</span> RCON
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="matches">
+          <span class="nav-icon">&#9876;</span> Matches
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="scoreboard">
+          <span class="nav-icon">&#9733;</span> Scoreboard
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="stats">
+          <span class="nav-icon">&#9776;</span> Stats
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="logs">
+          <span class="nav-icon">&#9998;</span> Logs
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="demos">
+          <span class="nav-icon">&#9673;</span> Demos
+        </a></li>
+        <li><a href="#" class="nav-link" data-page="webhooks">
+          <span class="nav-icon">&#8644;</span> Webhooks
+        </a></li>
+      </ul>
+      <div class="nav-bottom">
+        <a href="#" class="nav-link" data-page="settings">
+          <span class="nav-icon">&#9881;</span> Settings
+        </a>
+      </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="content">
+      <div id="page-container">
+        <!-- Pages loaded dynamically -->
+      </div>
+    </main>
+  </div>
+
+  <!-- Page Scripts -->
+  <script src="js/app.js"></script>
+  <script src="js/servers.js"></script>
+  <script src="js/rcon-ui.js"></script>
+  <script src="js/matches.js"></script>
+  <script src="js/scoreboard.js"></script>
+  <script src="js/stats.js"></script>
+  <script src="js/logs.js"></script>
+  <script src="js/demos.js"></script>
+  <script src="js/webhooks.js"></script>
+  <script src="js/settings.js"></script>
+</body>
+</html>
