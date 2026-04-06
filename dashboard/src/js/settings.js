@@ -27,6 +27,16 @@ registerPage('settings', {
         <div class="card-header">
           <h3>Server 1</h3>
         </div>
+        <div class="form-row">
+          <div class="form-group" style="flex:2">
+            <label>Hostname</label>
+            <input type="text" class="form-input" id="setting-server1Hostname" placeholder="CS2 Tournament Server 1">
+          </div>
+          <div class="form-group">
+            <label>Server Password</label>
+            <input type="password" class="form-input" id="setting-server1Password" placeholder="empty = public">
+          </div>
+        </div>
         <div class="form-row-3">
           <div class="form-group">
             <label>Game Port</label>
@@ -46,6 +56,16 @@ registerPage('settings', {
       <div class="card">
         <div class="card-header">
           <h3>Server 2</h3>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="flex:2">
+            <label>Hostname</label>
+            <input type="text" class="form-input" id="setting-server2Hostname" placeholder="CS2 Tournament Server 2">
+          </div>
+          <div class="form-group">
+            <label>Server Password</label>
+            <input type="password" class="form-input" id="setting-server2Password" placeholder="empty = public">
+          </div>
         </div>
         <div class="form-row-3">
           <div class="form-group">
@@ -87,7 +107,9 @@ registerPage('settings', {
 
     // Populate fields
     const fields = ['serverDir', 'server1Port', 'server1TvPort', 'server1Rcon',
-                     'server2Port', 'server2TvPort', 'server2Rcon', 'webhookPort'];
+                     'server1Hostname', 'server1Password',
+                     'server2Port', 'server2TvPort', 'server2Rcon',
+                     'server2Hostname', 'server2Password', 'webhookPort'];
     for (const f of fields) {
       const el = document.getElementById(`setting-${f}`);
       if (el && settings[f] !== undefined && settings[f] !== '') {
@@ -116,7 +138,9 @@ registerPage('settings', {
     document.getElementById('reset-settings').onclick = async () => {
       const defaults = {
         serverDir: '', server1Port: 27015, server1TvPort: 27020, server1Rcon: '',
-        server2Port: 27025, server2TvPort: 27030, server2Rcon: '', webhookPort: 27080
+        server1Hostname: '', server1Password: '',
+        server2Port: 27025, server2TvPort: 27030, server2Rcon: '',
+        server2Hostname: '', server2Password: '', webhookPort: 27080
       };
       for (const [k, v] of Object.entries(defaults)) {
         await window.api.config.set(k, v);

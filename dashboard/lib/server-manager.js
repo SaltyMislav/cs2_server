@@ -26,6 +26,10 @@ class ServerManager {
     const port = this.config.get(`server${instance}Port`) || INSTANCE_CONFIG[instance].port;
     const tvPort = this.config.get(`server${instance}TvPort`) || INSTANCE_CONFIG[instance].tvPort;
 
+    const hostname = this.config.get(`server${instance}Hostname`) || `CS2 Tournament Server ${instance}`;
+    const rconPassword = this.config.get(`server${instance}Rcon`) || '';
+    const svPassword = this.config.get(`server${instance}Password`) || '';
+
     const args = [
       '-dedicated',
       '-console',
@@ -37,8 +41,12 @@ class ServerManager {
       '+map', 'de_dust2',
       '+exec', 'server.cfg',
       '+tv_port', String(tvPort),
-      '+tv_enable', '1'
+      '+tv_enable', '1',
+      '+hostname', hostname
     ];
+
+    if (rconPassword) args.push('+rcon_password', rconPassword);
+    if (svPassword) args.push('+sv_password', svPassword);
 
     const child = spawn(cs2Exe, args, {
       detached: true,

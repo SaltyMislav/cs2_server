@@ -61,7 +61,7 @@ registerPage('matches', {
               <label class="map-checkbox"><input type="checkbox" value="de_inferno" checked><span>de_inferno</span></label>
               <label class="map-checkbox"><input type="checkbox" value="de_mirage" checked><span>de_mirage</span></label>
               <label class="map-checkbox"><input type="checkbox" value="de_nuke" checked><span>de_nuke</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_vertigo" checked><span>de_vertigo</span></label>
+              <label class="map-checkbox"><input type="checkbox" value="de_overpass" checked><span>de_overpass</span></label>
             </div>
           </div>
 
