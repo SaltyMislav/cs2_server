@@ -1,6 +1,6 @@
 # Match Operations Guide
 
-Complete guide for running tournament matches with get5. Covers both dashboard and command-line workflows.
+Complete guide for running tournament matches with MatchZy. Covers both dashboard and command-line workflows.
 
 ## Creating a Match Config
 
@@ -17,36 +17,48 @@ Complete guide for running tournament matches with get5. Covers both dashboard a
    - **Team 2** - Same as above
 4. Click **Save Config** (saves to `get5/` directory)
 
-### Method 2: Copy a Template
+> **Note:** Match configs in `get5/` are gitignored. They are created via the dashboard or manually and exist only on your machine.
 
-```powershell
-# Windows
-copy get5\match_bo3.json get5\playoffs_match1.json
+### Method 2: Create Manually
 
-# Linux
-cp get5/match_bo3.json get5/playoffs_match1.json
-```
+Create a JSON file in the `get5/` folder following this structure:
 
-Edit the JSON file and update:
-- `matchid` - Unique ID (e.g., `"playoffs_match1"`)
-- `team1.name` / `team2.name` - Team names
-- `team1.players` / `team2.players` - SteamID64 -> player name mappings
-- `team1.coaches` / `team2.coaches` - Coach SteamID64s (optional)
-
-Then redeploy configs:
-```powershell
-.\scripts\deploy_config.ps1    # Windows
-bash scripts/deploy_config.sh  # Linux
+```json
+{
+  "matchid": "playoffs_match1",
+  "num_maps": 3,
+  "clinch_series": true,
+  "players_per_team": 5,
+  "coaches_per_team": 1,
+  "skip_veto": false,
+  "veto_first": "team1",
+  "side_type": "knife",
+  "map_pool": ["de_ancient", "de_anubis", "de_dust2", "de_inferno", "de_mirage", "de_nuke", "de_overpass"],
+  "team1": {
+    "name": "Team Alpha",
+    "tag": "ALPHA",
+    "flag": "US",
+    "players": { "76561198XXXXXXXXX": "Player1" },
+    "coaches": { "76561198XXXXXXXXX": "Coach1" }
+  },
+  "team2": {
+    "name": "Team Bravo",
+    "tag": "BRAVO",
+    "flag": "EU",
+    "players": { "76561198XXXXXXXXX": "Player1" },
+    "coaches": {}
+  }
+}
 ```
 
 ### Match Format Options
 
-| Format | `num_maps` | Template | Veto |
-|--------|-----------|----------|------|
-| Bo1 | 1 | `match_bo1.json` | 6 bans, last map played |
-| Bo3 | 3 | `match_bo3.json` | 2 bans, 2 picks, 2 bans, decider |
-| Bo5 | 5 | `match_bo5.json` | 2 bans, 4 picks, decider |
-| Wingman | 1 | `match_wingman_bo1.json` | 2v2 format |
+| Format | `num_maps` | Veto |
+|--------|-----------|------|
+| Bo1 | 1 | 6 bans, last map played |
+| Bo3 | 3 | 2 bans, 2 picks, 2 bans, decider |
+| Bo5 | 5 | 2 bans, 4 picks, decider |
+| Wingman | 1 | 2v2 format |
 
 ## Loading a Match
 
@@ -58,22 +70,22 @@ bash scripts/deploy_config.sh  # Linux
 1. Go to **RCON** page
 2. Select server tab (Server 1 or Server 2)
 3. Click **Connect**
-4. Type: `get5_loadmatch get5/playoffs_match1.json`
+4. Type: `matchzy_loadmatch get5/playoffs_match1.json`
 
 ### From In-Game Console
 ```
 rcon_password "your_password"
-rcon get5_loadmatch get5/playoffs_match1.json
+rcon matchzy_loadmatch get5/playoffs_match1.json
 ```
 
 ### From URL
 ```
-rcon get5_loadmatch_url "https://your-api.com/match/123"
+rcon matchzy_loadmatch_url "https://your-api.com/match/123"
 ```
 
 ## Veto Process
 
-Get5 handles the veto automatically in-game. Players ban/pick using the menu get5 displays.
+MatchZy handles the veto automatically in-game. Players ban/pick using the menu displayed.
 
 ### Bo1 (7-map pool)
 1. Team1 bans a map
@@ -137,7 +149,7 @@ rcon exec forceunpause       // Same as above, via config
 
 ## Round Restore (Backup System)
 
-Get5 creates automatic backups after every round.
+MatchZy creates automatic backups after every round.
 
 ### List Available Backups
 
@@ -190,19 +202,16 @@ Demos are automatically recorded with structured names:
 demos/{MATCHID}_map{N}_{TEAM1}_vs_{TEAM2}_{DATE}_{TIME}.dem
 ```
 
-Example: `demos/bo3_001_map0_TeamAlpha_vs_TeamBravo_20260406_153000.dem`
-
 ### Browsing Demos
 - **Dashboard:** Go to **Demos** page, select Server 1 or Server 2 tab
 - **File system:** Check `<server_dir>/game/csgo/demos/server1/` and `server2/`
 - **Dashboard:** Click **Open Folder** to open the demos directory in Explorer
 
+> **Note:** Demo files are gitignored. They exist only on your server.
+
 ## Match Stats
 
-Stats are saved as JSON after each map:
-```
-logs/{MATCHID}_map{N}_stats.json
-```
+Stats are saved as JSON after each map.
 
 ### Viewing Stats
 - **Dashboard:** Go to **Stats** page, click **View** on any stats file
@@ -218,14 +227,14 @@ The **Scoreboard** page shows real-time match data:
 
 It works via two methods:
 1. **RCON polling** - Runs `get5_status` every 5 seconds (requires RCON connection)
-2. **Webhook events** - Receives real-time events from get5 (requires webhook receiver)
+2. **Webhook events** - Receives real-time events from MatchZy (requires webhook receiver)
 
 ### Setting Up Webhooks for Live Data
 1. Go to **Webhooks** page in the dashboard
-2. Click **Start Receiver** (runs on port 27080 by default)
+2. Click **Start Receiver** (runs on the port configured in `config.json` under `webhook.port`)
 3. Update `addons/sourcemod/get5/get5.cfg`:
    ```
-   get5_remote_log_url "http://localhost:27080/events"
+   get5_remote_log_url "http://localhost:<webhook_port>/events"
    ```
 4. Redeploy configs and reload the server
 
@@ -239,11 +248,11 @@ You can run independent matches on Server 1 and Server 2 simultaneously:
 4. **Scoreboard** page > switch tabs to view either match
 5. **Logs** page > switch tabs to monitor either server
 
-Each server has its own:
-- Hostname (configured in dashboard Settings)
-- RCON password (configured in dashboard Settings)
-- Server password (configured in dashboard Settings)
-- Game port (27015 / 27025)
-- GOTV port (27020 / 27030)
+Each server has its own (configured in `config.json`):
+- Hostname
+- RCON password
+- Server password
+- Game port
+- GOTV port
 - Demo recording
 - Log files

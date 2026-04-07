@@ -19,13 +19,13 @@ The **RCON** page in the dashboard includes one-click buttons for common command
 | practice | `exec practice.cfg` | Enable practice mode |
 | dust2 | `changelevel de_dust2` | Switch to Dust 2 |
 
-## Get5 Commands
+## MatchZy / Get5 Commands
 
 ### Match Management
 | Command | Description |
 |---------|-------------|
-| `get5_loadmatch <file>` | Load a match config from file |
-| `get5_loadmatch_url <url>` | Load a match config from URL |
+| `matchzy_loadmatch <file>` | Load a match config from file |
+| `matchzy_loadmatch_url <url>` | Load a match config from URL |
 | `get5_endmatch` | End the current match |
 | `get5_status` | Show current match status (JSON) |
 | `get5_forceready` | Force all teams to ready up |
@@ -75,8 +75,7 @@ These commands are typed by players in the in-game chat:
 rcon_password "your_password"
 ```
 
-**Server 1:** port 27015 (default)
-**Server 2:** port 27025
+Ports are configured in `config.json` under `instances`.
 
 ### Common Commands
 | Command | Description |
@@ -90,7 +89,7 @@ rcon_password "your_password"
 
 ## SourceMod Admin Commands
 
-Requires admin flags set in `addons/sourcemod/configs/admins_simple.ini`.
+Requires admin flags set in `config.json` under `admins` (auto-generates `admins_simple.ini` on server start).
 
 | Command | Description | Flag |
 |---------|-------------|------|
@@ -115,6 +114,14 @@ h - Change cvars
 i - Execute configs
 ```
 
+### Admin Roles (configured in config.json)
+
+| Role | Flags | Immunity | Permissions |
+|------|-------|----------|-------------|
+| Head Admin | `z` | 99 | Full root access |
+| Match Admin | `bcdghi` | 50 | Kick, ban, change map, change cvars, exec configs |
+| Observer | `g` | 10 | Change map only (camera operators) |
+
 ## Config Execution
 
 | Command | Description |
@@ -137,9 +144,7 @@ i - Execute configs
 | `tv_clients` | List connected GOTV spectators |
 | `tv_delay <seconds>` | Change broadcast delay |
 
-### GOTV Ports
-- Server 1 GOTV: **27020**
-- Server 2 GOTV: **27030**
+GOTV ports are configured per instance in `config.json` under `instances.X.tvPort`.
 
 ## Useful Diagnostic Commands
 
@@ -167,4 +172,4 @@ These operations are only available through the Electron dashboard:
 | **Logs** | Real-time log viewer for either server |
 | **Demos** | Browse/delete demos, open folder in Explorer |
 | **Webhooks** | Start/stop local webhook receiver, configure external webhook |
-| **Settings** | Configure server path, hostnames, passwords, RCON, ports |
+| **Settings** | View/edit settings from config.json, save overrides |

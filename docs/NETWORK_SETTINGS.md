@@ -73,55 +73,27 @@ More forgiving for players with unstable connections.
 
 ## Port Configuration
 
-This setup runs 2 server instances from a single CS2 installation:
+Ports are configured in `config.json` under `instances`. Each server instance has:
+- `port` — game traffic (UDP)
+- `tvPort` — GOTV spectators (UDP)
 
-| Port | Protocol | Instance | Purpose |
-|------|----------|----------|---------|
-| 27015 | UDP | Server 1 | Game traffic |
-| 27020 | UDP | Server 1 | GOTV spectators |
-| 27025 | UDP | Server 2 | Game traffic |
-| 27030 | UDP | Server 2 | GOTV spectators |
-| 27080 | TCP | Dashboard | Webhook receiver (localhost only) |
+The webhook receiver port is configured under `webhook.port` (TCP, localhost only).
 
 ### Windows Firewall
 
-If players can't connect, ensure CS2 is allowed through Windows Firewall:
+If players can't connect, ensure CS2 is allowed through Windows Firewall. Use the ports from your `config.json`:
 
 ```powershell
-# Run as Administrator
-netsh advfirewall firewall add rule name="CS2 Server 1" dir=in action=allow protocol=UDP localport=27015
-netsh advfirewall firewall add rule name="CS2 GOTV 1" dir=in action=allow protocol=UDP localport=27020
-netsh advfirewall firewall add rule name="CS2 Server 2" dir=in action=allow protocol=UDP localport=27025
-netsh advfirewall firewall add rule name="CS2 GOTV 2" dir=in action=allow protocol=UDP localport=27030
+# Run as Administrator — replace ports with your config.json values
+netsh advfirewall firewall add rule name="CS2 Server 1" dir=in action=allow protocol=UDP localport=<port>
+netsh advfirewall firewall add rule name="CS2 GOTV 1" dir=in action=allow protocol=UDP localport=<tvPort>
+netsh advfirewall firewall add rule name="CS2 Server 2" dir=in action=allow protocol=UDP localport=<port>
+netsh advfirewall firewall add rule name="CS2 GOTV 2" dir=in action=allow protocol=UDP localport=<tvPort>
 ```
 
 ### Changing Ports
 
-Ports are configured in the dashboard under **Settings**. Default values:
-
-- Server 1: Game 27015, GOTV 27020
-- Server 2: Game 27025, GOTV 27030
-
-If you change ports in the dashboard, the start commands will use the new values automatically.
-
-For command-line launches:
-```powershell
-# Windows
-.\scripts\start_server.ps1 -Instance 1  # Uses ports from dashboard settings
-
-# Override ports
-$env:CS2_PORT=27035; .\scripts\start_server.ps1 -Instance 1
-
-# Override hostname/passwords per instance
-.\scripts\start_server.ps1 -Instance 1 -Hostname "Match A" -RconPassword "pass1" -SvPassword "secret"
-.\scripts\start_server.ps1 -Instance 2 -Hostname "Match B" -RconPassword "pass2"
-```
-
-```bash
-# Linux - per-instance overrides via environment variables
-CS2_HOSTNAME="Match A" CS2_RCON_PASSWORD="pass1" CS2_PORT=27015 bash scripts/start_server.sh
-CS2_HOSTNAME="Match B" CS2_RCON_PASSWORD="pass2" CS2_PORT=27025 bash scripts/start_server.sh
-```
+Edit `config.json` under `instances.1` and `instances.2`. The dashboard, start scripts, and server manager all read from this file.
 
 ## Hardware Recommendations
 

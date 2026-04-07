@@ -1,6 +1,6 @@
 # CS2 Tournament Server
 
-Professional Counter-Strike 2 dedicated server configuration for competitive tournaments. Features an **Electron admin dashboard**, **dual-server support** (run 2 matches simultaneously), and **Windows-first** setup with Linux support. Uses [get5](https://github.com/splewis/get5) for match management with ESL/BLAST/PGL standard settings.
+Professional Counter-Strike 2 dedicated server configuration for competitive tournaments. Features an **Electron admin dashboard**, **dual-server support** (run 2 matches simultaneously), and **Windows-first** setup with Linux support. Uses [MatchZy](https://github.com/shobhit-pathak/MatchZy) (get5 for CS2) for match management with ESL/BLAST/PGL standard settings.
 
 ## Features
 
@@ -8,7 +8,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Dual Server Instances** - Run 2 independent servers from a single CS2 installation
 - **Match Formats** - Bo1, Bo3, Bo5, and Wingman (2v2)
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
-- **Map Veto** - Automated veto system via get5
+- **Map Veto** - Automated veto system via MatchZy
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
 - **Live Scoreboard** - Real-time scores via RCON polling and webhook events
 - **RCON Console** - Send commands to either server from the dashboard
@@ -19,10 +19,11 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Player Stats** - View per-player K/D/A/ADR from completed matches
 - **Overtime** - MR3 with $16,000 start money
 - **Practice Mode** - Grenade trajectories, infinite ammo, respawn
-- **GOTV** - 90-second delay, 128 spectator slots, auto-record
+- **GOTV** - Configurable delay, spectator slots, auto-record
 - **Coach Support** - Dedicated coach slots per team
 - **Webhook Support** - Built-in local receiver + external API forwarding
 - **System Monitoring** - CPU/memory usage per server instance
+- **Centralized Config** - All settings in a single `config.json` (gitignored)
 
 ## Quick Start (Windows)
 
@@ -31,11 +32,12 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 git clone <your-repo-url> cs2-tournament
 cd cs2-tournament
 
-# 2. Install CS2 server + plugins (run PowerShell as Administrator)
-.\scripts\install.ps1
+# 2. Create your config
+copy config.example.json config.json
+# Edit config.json — set server directory, passwords, ports, admin Steam IDs
 
-# 3. Add yourself as admin
-#    Edit addons\sourcemod\configs\admins_simple.ini - add your SteamID
+# 3. Install CS2 server + plugins (run PowerShell as Administrator)
+.\scripts\install.ps1
 
 # 4. Launch the dashboard
 cd dashboard
@@ -43,8 +45,7 @@ npm install
 npm start
 
 # 5. In the dashboard:
-#    - Go to Settings, set your CS2 server path
-#    - Set hostname, server password, and RCON password for each server instance
+#    - Go to Settings to verify your config
 #    - Go to Servers, click Start on Server 1
 #    - Go to Matches, create a match config, click "Save & Load on Server 1"
 ```
@@ -54,34 +55,63 @@ See [docs/QUICK_START.md](docs/QUICK_START.md) for detailed setup instructions.
 ## Quick Start (Linux)
 
 ```bash
-# 1. Clone and install
+# 1. Clone and configure
 git clone <your-repo-url> cs2-tournament && cd cs2-tournament
+cp config.example.json config.json
+# Edit config.json — set server directory, passwords, ports, admin Steam IDs
+
+# 2. Install (requires jq)
 bash scripts/install.sh
 
-# 2. Configure, then start
-bash scripts/start_server.sh
+# 3. Start server
+CS2_INSTANCE=1 bash scripts/start_server.sh
 
-# 3. Load a match via RCON
-rcon get5_loadmatch get5/match_bo3.json
+# 4. Load a match via RCON
+rcon matchzy_loadmatch get5/match_bo3.json
 ```
+
+## Configuration
+
+All settings live in `config.json` (gitignored — never committed). Copy `config.example.json` to get started:
+
+```json
+{
+  "server": {
+    "dir": "C:\\Users\\you\\cs2-server",
+    "defaultMap": "de_dust2",
+    "maxPlayers": 12,
+    "lanMode": true,
+    "tags": "tournament,competitive,matchzy"
+  },
+  "instances": {
+    "1": { "port": 27015, "tvPort": 27020, "hostname": "...", "rconPassword": "...", "svPassword": "" },
+    "2": { "port": 27025, "tvPort": 27030, "hostname": "...", "rconPassword": "...", "svPassword": "" }
+  },
+  "admins": [
+    { "steamId": "76561198XXXXXXXXX", "flags": "z", "immunity": 99, "comment": "Head Admin" },
+    { "steamId": "", "flags": "bcdghi", "immunity": 50, "comment": "Match Admin" },
+    { "steamId": "", "flags": "g", "immunity": 10, "comment": "Observer" }
+  ],
+  "webhook": { "port": 27080, "enabled": false },
+  "install": { "metamodVersion": "2.0", "counterStrikeSharpVersion": "1.0.364", "matchzyVersion": "0.8.15" }
+}
+```
+
+Ports, passwords, hostnames, admin Steam IDs, plugin versions — everything is in this one file. The dashboard, scripts, and server all read from it.
 
 ## Server Instances
 
-This setup runs **2 independent servers** from a single CS2 installation:
+This setup runs **2 independent servers** from a single CS2 installation. Ports and hostnames are configured in `config.json`:
 
-| | Server 1 | Server 2 |
-|---|---|---|
-| Game Port | 27015 | 27025 |
-| GOTV Port | 27020 | 27030 |
-| Connect | `connect 127.0.0.1:27015` | `connect 127.0.0.1:27025` |
-| GOTV | `connect 127.0.0.1:27020` | `connect 127.0.0.1:27030` |
-
-Both servers share `cfg/server.cfg` for base settings (rates, security, game rules) but have independent hostnames, RCON passwords, and server passwords configured in the dashboard. You can host 2 matches at the same time.
+Both servers share `cfg/server.cfg` for base settings (rates, security, game rules) but have independent hostnames, RCON passwords, and server passwords. You can host 2 matches at the same time.
 
 ## Directory Structure
 
 ```
 cs2_server/
+├── config.json             Your settings (gitignored)
+├── config.example.json     Template for config.json
+│
 ├── dashboard/              Electron admin dashboard
 │   ├── main.js             Main process (IPC handlers, services)
 │   ├── lib/                Backend services (RCON, server mgmt, webhooks)
@@ -98,22 +128,15 @@ cs2_server/
 │   ├── practice.cfg        Practice/scrim mode
 │   └── gotv.cfg            GOTV broadcast settings
 │
-├── get5/                   Match config templates (.json)
-│   ├── match_bo1.json      Best of 1 template
-│   ├── match_bo3.json      Best of 3 template
-│   ├── match_bo5.json      Best of 5 template
-│   ├── match_wingman_bo1.json  Wingman template
-│   └── example_teams.json  Team structure reference
+├── get5/                   Match configs (gitignored, created via dashboard)
 │
 ├── addons/                 Plugin configs
-│   ├── sourcemod/get5/     get5 plugin settings
-│   └── sourcemod/configs/  Admin whitelist, SourceMod core
+│   ├── sourcemod/get5/     MatchZy plugin settings
+│   └── sourcemod/configs/  Admin whitelist (auto-generated from config.json)
 │
 ├── scripts/                Installation and management
 │   ├── install.ps1 / .sh   Full server install
-│   ├── deploy_config.ps1 / .sh  Deploy configs to server
-│   ├── start_server.ps1 / .sh   Launch server instance
-│   └── update.ps1 / .sh    Update server + plugins
+│   └── start_server.ps1 / .sh   Launch server instance
 │
 └── docs/                   Documentation
 ```
@@ -128,7 +151,6 @@ cs2_server/
 | Max rounds | MR12 (24 total) | Universal |
 | Overtime | MR3, $16,000 | Universal |
 | Tactical timeouts | 4 per team, 30s | ESL |
-| GOTV delay | 90s | Anti-ghosting |
 | Coach slots | 1 per team | Universal |
 
 ## Dashboard Pages
@@ -159,12 +181,13 @@ cs2_server/
 - Windows 10/11
 - 50GB+ free disk space
 - [Node.js](https://nodejs.org/) 18+ (for dashboard)
-- Ports open: 27015, 27020, 27025, 27030 (UDP)
+- Ports open: configured in `config.json` (UDP)
 
 ### Linux (Alternative)
 - Ubuntu 22.04+ / Debian 12+
 - 50GB+ free disk space
-- Ports open: 27015, 27020 (UDP)
+- `jq` installed (for parsing config.json)
+- Ports open: configured in `config.json` (UDP)
 
 ### Hardware (for running 2 instances)
 - 4+ CPU cores
@@ -177,8 +200,8 @@ MIT License - see [LICENSE](LICENSE)
 
 ## Credits
 
-- [get5](https://github.com/splewis/get5) - Match management plugin
-- [SourceMod](https://www.sourcemod.net/) - Scripting platform
+- [MatchZy](https://github.com/shobhit-pathak/MatchZy) - Match management plugin (get5 for CS2)
+- [CounterStrikeSharp](https://github.com/roflmuffin/CounterStrikeSharp) - CS2 plugin runtime
 - [Metamod:Source](https://www.metamodsource.net/) - Plugin loader
 - [Electron](https://www.electronjs.org/) - Desktop app framework
 - [Valve](https://www.counter-strike.net/) - Counter-Strike 2
