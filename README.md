@@ -34,8 +34,7 @@ cd cs2-tournament
 # 2. Install CS2 server + plugins (run PowerShell as Administrator)
 .\scripts\install.ps1
 
-# 3. Configure your server
-#    Edit cfg\server.cfg - set hostname and rcon_password
+# 3. Add yourself as admin
 #    Edit addons\sourcemod\configs\admins_simple.ini - add your SteamID
 
 # 4. Launch the dashboard
@@ -44,7 +43,8 @@ npm install
 npm start
 
 # 5. In the dashboard:
-#    - Go to Settings, set your CS2 server path and RCON password
+#    - Go to Settings, set your CS2 server path
+#    - Set hostname, server password, and RCON password for each server instance
 #    - Go to Servers, click Start on Server 1
 #    - Go to Matches, create a match config, click "Save & Load on Server 1"
 ```
@@ -76,7 +76,7 @@ This setup runs **2 independent servers** from a single CS2 installation:
 | Connect | `connect 127.0.0.1:27015` | `connect 127.0.0.1:27025` |
 | GOTV | `connect 127.0.0.1:27020` | `connect 127.0.0.1:27030` |
 
-Both servers share the same configs but run independently - you can host 2 matches at the same time.
+Both servers share `cfg/server.cfg` for base settings (rates, security, game rules) but have independent hostnames, RCON passwords, and server passwords configured in the dashboard. You can host 2 matches at the same time.
 
 ## Directory Structure
 
@@ -143,7 +143,7 @@ cs2_server/
 | **Logs** | Real-time server log viewer with auto-scroll |
 | **Demos** | Browse, manage, and delete recorded demo files |
 | **Webhooks** | Configure local receiver and external webhook forwarding |
-| **Settings** | Server paths, ports, RCON passwords |
+| **Settings** | Server paths, ports, hostnames, passwords, RCON |
 
 ## Documentation
 

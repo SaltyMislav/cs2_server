@@ -167,4 +167,4 @@ These operations are only available through the Electron dashboard:
 | **Logs** | Real-time log viewer for either server |
 | **Demos** | Browse/delete demos, open folder in Explorer |
 | **Webhooks** | Start/stop local webhook receiver, configure external webhook |
-| **Settings** | Configure server path, RCON passwords, ports |
+| **Settings** | Configure server path, hostnames, passwords, RCON, ports |

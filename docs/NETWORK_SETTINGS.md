@@ -109,8 +109,18 @@ For command-line launches:
 # Windows
 .\scripts\start_server.ps1 -Instance 1  # Uses ports from dashboard settings
 
-# Or override directly
+# Override ports
 $env:CS2_PORT=27035; .\scripts\start_server.ps1 -Instance 1
+
+# Override hostname/passwords per instance
+.\scripts\start_server.ps1 -Instance 1 -Hostname "Match A" -RconPassword "pass1" -SvPassword "secret"
+.\scripts\start_server.ps1 -Instance 2 -Hostname "Match B" -RconPassword "pass2"
+```
+
+```bash
+# Linux - per-instance overrides via environment variables
+CS2_HOSTNAME="Match A" CS2_RCON_PASSWORD="pass1" CS2_PORT=27015 bash scripts/start_server.sh
+CS2_HOSTNAME="Match B" CS2_RCON_PASSWORD="pass2" CS2_PORT=27025 bash scripts/start_server.sh
 ```
 
 ## Hardware Recommendations

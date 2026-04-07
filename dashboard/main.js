@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const ConfigStore = require('./lib/config-store');
 const RconClient = require('./lib/rcon');
 const ServerManager = require('./lib/server-manager');
@@ -9,6 +10,31 @@ const StatsReader = require('./lib/stats-reader');
 const DemoManager = require('./lib/demo-manager');
 const SystemMonitor = require('./lib/system-monitor');
 const WebhookServer = require('./lib/webhook-server');
+
+const { execSync: execSyncMain } = require('child_process');
+
+/**
+ * Find the IP address where a TCP port is LISTENING (via netstat).
+ * Falls back to 127.0.0.1 if not found.
+ */
+function findListeningHost(port) {
+  try {
+    const result = execSyncMain(`netstat -ano | findstr LISTENING | findstr :${port}`, {
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'ignore']
+    });
+    const lines = result.trim().split('\n');
+    for (const line of lines) {
+      const match = line.match(/TCP\s+([\d.]+):(\d+)/);
+      if (match && parseInt(match[2]) === port) {
+        return match[1];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '127.0.0.1';
+}
 
 let mainWindow;
 const config = new ConfigStore();
@@ -110,7 +136,10 @@ ipcMain.handle('rcon:connect', async (_, instance) => {
       rconClients[instance].disconnect();
     }
 
-    rconClients[instance] = new RconClient('127.0.0.1', port, password);
+    // Find which IP the server is actually listening on
+    const host = await findListeningHost(port);
+
+    rconClients[instance] = new RconClient(host, port, password);
     await rconClients[instance].connect();
     return { success: true };
   } catch (err) {
@@ -161,13 +190,33 @@ ipcMain.handle('match:delete', async (_, filename) => {
   return MatchManager.deleteConfig(repoDir, filename);
 });
 
+// Auto-incrementing match ID counter
+let nextMatchId = Math.floor(Date.now() / 1000);
+
 ipcMain.handle('match:loadOnServer', async (_, instance, filename) => {
   try {
     if (!rconClients[instance] || !rconClients[instance].isConnected()) {
       return { success: false, error: 'RCON not connected to server ' + instance };
     }
-    const response = await rconClients[instance].exec(`get5_loadmatch get5/${filename}`);
-    return { success: true, response };
+
+    // Read the match config, assign a unique matchid, write to server directory
+    const repoDir = path.join(__dirname, '..');
+    const srcFile = path.join(repoDir, 'get5', filename);
+    const matchData = JSON.parse(fs.readFileSync(srcFile, 'utf8'));
+
+    const matchId = nextMatchId++;
+    matchData.matchid = matchId;
+
+    // Write to server's csgo/get5/ so matchzy_loadmatch can find it
+    const serverDir = config.get('serverDir');
+    if (!serverDir) {
+      return { success: false, error: 'Server directory not configured' };
+    }
+    const destFile = path.join(serverDir, 'game', 'csgo', 'get5', filename);
+    fs.writeFileSync(destFile, JSON.stringify(matchData, null, 2), 'utf8');
+
+    const response = await rconClients[instance].exec(`matchzy_loadmatch get5/${filename}`);
+    return { success: true, response, matchId };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -181,7 +230,7 @@ ipcMain.handle('scoreboard:getStatus', async (_, instance) => {
     if (!rconClients[instance] || !rconClients[instance].isConnected()) {
       return { success: false, error: 'RCON not connected' };
     }
-    const response = await rconClients[instance].exec('get5_status');
+    const response = await rconClients[instance].exec('status');
     return { success: true, response };
   } catch (err) {
     return { success: false, error: err.message };

@@ -45,7 +45,6 @@ class RconClient {
       this.socket.on('close', () => {
         this.connected = false;
         this.authenticated = false;
-        // Reject all pending requests
         for (const [id, handler] of this.pendingRequests) {
           handler.reject(new Error('Connection closed'));
         }
@@ -83,31 +82,43 @@ class RconClient {
       const id = ++this.requestId;
       const packet = this._buildPacket(id, SERVERDATA_EXECCOMMAND, command);
 
-      // Set timeout for response
+      // Resolve after collecting response packets, with a settle delay
+      let settleTimer = null;
       const timeout = setTimeout(() => {
+        const handler = this.pendingRequests.get(id);
         this.pendingRequests.delete(id);
-        reject(new Error('Command timed out'));
-      }, 10000);
+        if (handler) {
+          resolve(handler.response || '');
+        }
+      }, 5000);
 
       this.pendingRequests.set(id, {
         resolve: (data) => {
           clearTimeout(timeout);
+          if (settleTimer) clearTimeout(settleTimer);
           resolve(data);
         },
         reject: (err) => {
           clearTimeout(timeout);
+          if (settleTimer) clearTimeout(settleTimer);
           reject(err);
         },
-        response: ''
+        response: '',
+        // Called when a response packet arrives — reset the settle timer
+        settle: () => {
+          if (settleTimer) clearTimeout(settleTimer);
+          settleTimer = setTimeout(() => {
+            const handler = this.pendingRequests.get(id);
+            if (handler) {
+              this.pendingRequests.delete(id);
+              clearTimeout(timeout);
+              resolve(handler.response);
+            }
+          }, 300);
+        }
       });
 
       this.socket.write(packet);
-
-      // Send an empty RESPONSE_VALUE packet to detect end of multi-packet response
-      const endId = id + 1;
-      this.requestId = endId;
-      const endPacket = this._buildPacket(endId, SERVERDATA_RESPONSE_VALUE, '');
-      this.socket.write(endPacket);
     });
   }
 
@@ -161,12 +172,12 @@ class RconClient {
       const totalPacketLength = 4 + size;
 
       if (this.buffer.length < totalPacketLength) {
-        break; // Wait for more data
+        break;
       }
 
       const id = this.buffer.readInt32LE(4);
       const type = this.buffer.readInt32LE(8);
-      const body = this.buffer.toString('ascii', 12, 12 + size - 10);
+      const body = this.buffer.toString('utf8', 12, 12 + size - 10);
 
       this.buffer = this.buffer.slice(totalPacketLength);
 
@@ -177,37 +188,34 @@ class RconClient {
   _handlePacket(id, type, body) {
     // Auth response
     if (type === SERVERDATA_AUTH_RESPONSE) {
-      const handler = this.pendingRequests.get(id);
-      if (handler) {
-        this.pendingRequests.delete(id);
-        if (id === -1) {
-          handler.reject(new Error('Authentication failed - wrong RCON password'));
-        } else {
+      if (id === -1) {
+        for (const [reqId, handler] of this.pendingRequests) {
+          if (handler.isAuth) {
+            this.pendingRequests.delete(reqId);
+            handler.reject(new Error('Authentication failed - wrong RCON password'));
+            return;
+          }
+        }
+      } else {
+        const handler = this.pendingRequests.get(id);
+        if (handler) {
+          this.pendingRequests.delete(id);
           handler.resolve();
         }
       }
       return;
     }
 
-    // Command response - check if this is the end marker
+    // Command response
     if (type === SERVERDATA_RESPONSE_VALUE) {
-      // Check if any pending request matches id-1 (the original command)
-      const commandId = id - 1;
-      const handler = this.pendingRequests.get(commandId);
-
+      const handler = this.pendingRequests.get(id);
       if (handler && !handler.isAuth) {
-        // This is the end-of-response marker
-        this.pendingRequests.delete(commandId);
-        handler.resolve(handler.response);
-        return;
-      }
-
-      // Otherwise accumulate response for the command
-      for (const [reqId, handler] of this.pendingRequests) {
-        if (!handler.isAuth && id === reqId) {
-          handler.response += body;
-          return;
+        handler.response += body;
+        // Use settle timer — resolve once no more packets arrive for 300ms
+        if (handler.settle) {
+          handler.settle();
         }
+        return;
       }
     }
   }

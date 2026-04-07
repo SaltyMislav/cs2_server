@@ -1,0 +1,58 @@
+{
+  "server": {
+    "dir": "",
+    "defaultMap": "de_dust2",
+    "maxPlayers": 12,
+    "gameType": 0,
+    "gameMode": 1,
+    "lanMode": true,
+    "tags": "tournament,competitive,matchzy"
+  },
+  "instances": {
+    "1": {
+      "port": 27015,
+      "tvPort": 27020,
+      "hostname": "CS2 Tournament Server 1",
+      "rconPassword": "",
+      "svPassword": ""
+    },
+    "2": {
+      "port": 27025,
+      "tvPort": 27030,
+      "hostname": "CS2 Tournament Server 2",
+      "rconPassword": "",
+      "svPassword": ""
+    }
+  },
+  "webhook": {
+    "port": 27080,
+    "enabled": false
+  },
+  "admins": [
+    {
+      "steamId": "",
+      "flags": "z",
+      "immunity": 99,
+      "comment": "Head Admin - full root access"
+    },
+    {
+      "steamId": "",
+      "flags": "bcdghi",
+      "immunity": 50,
+      "comment": "Match Admin - manage matches, kick, ban, change map, exec configs"
+    },
+    {
+      "steamId": "",
+      "flags": "g",
+      "immunity": 10,
+      "comment": "Observer - change map only (camera operators)"
+    }
+  ],
+  "install": {
+    "steamcmdDir": "",
+    "metamodVersion": "2.0",
+    "metamodBuild": "1390",
+    "counterStrikeSharpVersion": "1.0.364",
+    "matchzyVersion": "0.8.15"
+  }
+}

@@ -6,6 +6,8 @@ registerPage('rcon', {
   _currentInstance: 1,
   _history: [],
   _historyIndex: -1,
+  // Store console output per server instance
+  _consoleLines: { 1: [], 2: [] },
 
   render() {
     return `
@@ -43,17 +45,45 @@ registerPage('rcon', {
         <div class="card-header">
           <h3>Quick Commands</h3>
         </div>
+        <h4 style="margin:4px 0;color:var(--text-muted)">Server</h4>
         <div class="btn-group" style="flex-wrap: wrap;">
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="status">status</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="get5_status">get5_status</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="get5_listbackups">listbackups</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="get5_endmatch">endmatch</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="get5_forceready">forceready</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="mp_unpause_match 1">unpause</button>
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="tv_status">tv_status</button>
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="bot_kick">bot_kick</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="exec practice.cfg">practice</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="changelevel de_dust2">dust2</button>
+        </div>
+        <h4 style="margin:8px 0 4px;color:var(--text-muted)">MatchZy - Match Control</h4>
+        <div class="btn-group" style="flex-wrap: wrap;">
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_settings">settings</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_start">force start</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_restart">end match</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_forceready">force ready</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_forcepause">pause</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_forceunpause">unpause</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_skipveto">skip veto</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_roundknife">knife round</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_playout">playout</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_prac">practice</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_exitprac">exit practice</button>
+        </div>
+        <h4 style="margin:8px 0 4px;color:var(--text-muted)">MatchZy - Admin</h4>
+        <div class="btn-group" style="flex-wrap: wrap;">
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_restore">restore round</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_whitelist">whitelist</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_readyrequired">ready required</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_reload_admins">reload admins</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_team1">set team1 name</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_team2">set team2 name</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_asay">admin say</button>
+        </div>
+        <h4 style="margin:8px 0 4px;color:var(--text-muted)">Maps</h4>
+        <div class="btn-group" style="flex-wrap: wrap;">
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_dust2">dust2</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_mirage">mirage</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_inferno">inferno</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_nuke">nuke</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_anubis">anubis</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_ancient">ancient</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_overpass">overpass</button>
         </div>
       </div>
     `;
@@ -66,8 +96,7 @@ registerPage('rcon', {
         tabs.forEach(t => t.classList.remove('active'));
         tab.classList.add('active');
         this._currentInstance = parseInt(tab.dataset.instance);
-        this.clearConsole();
-        this.addLine('Switched to Server ' + this._currentInstance, 'system');
+        this._restoreConsole();
         this.checkConnection();
       });
     });
@@ -98,11 +127,22 @@ registerPage('rcon', {
       }
     });
 
+    // Commands that need an argument — populate input instead of sending
+    const needsArg = new Set([
+      'css_restore', 'css_readyrequired', 'css_team1', 'css_team2', 'css_asay'
+    ]);
+
     document.querySelectorAll('.quick-cmd').forEach(btn => {
       btn.addEventListener('click', () => {
         const cmd = btn.dataset.cmd;
-        document.getElementById('rcon-input').value = cmd;
-        this.sendCommand();
+        const input = document.getElementById('rcon-input');
+        if (needsArg.has(cmd)) {
+          input.value = cmd + ' ';
+          input.focus();
+        } else {
+          input.value = cmd;
+          this.sendCommand();
+        }
       });
     });
 
@@ -123,6 +163,7 @@ registerPage('rcon', {
 
   async disconnect() {
     await window.api.rcon.disconnect(this._currentInstance);
+    this.clearConsole();
     this.addLine('Disconnected.', 'system');
     this.setConnected(false);
   },
@@ -171,7 +212,6 @@ registerPage('rcon', {
   },
 
   async checkConnection() {
-    // Quick status check - try a harmless command
     const result = await window.api.rcon.exec(this._currentInstance, 'echo test');
     this.setConnected(result.success);
   },
@@ -179,6 +219,13 @@ registerPage('rcon', {
   addLine(text, type) {
     const output = document.getElementById('rcon-output');
     if (!output) return;
+
+    // Store the line for this instance
+    if (!this._consoleLines[this._currentInstance]) {
+      this._consoleLines[this._currentInstance] = [];
+    }
+    this._consoleLines[this._currentInstance].push({ text, type });
+
     const line = document.createElement('div');
     line.className = `line ${type}`;
     line.textContent = text;
@@ -186,8 +233,24 @@ registerPage('rcon', {
     output.scrollTop = output.scrollHeight;
   },
 
+  _restoreConsole() {
+    const output = document.getElementById('rcon-output');
+    if (!output) return;
+    output.innerHTML = '';
+
+    const lines = this._consoleLines[this._currentInstance] || [];
+    for (const { text, type } of lines) {
+      const line = document.createElement('div');
+      line.className = `line ${type}`;
+      line.textContent = text;
+      output.appendChild(line);
+    }
+    output.scrollTop = output.scrollHeight;
+  },
+
   clearConsole() {
     const output = document.getElementById('rcon-output');
     if (output) output.innerHTML = '';
+    this._consoleLines[this._currentInstance] = [];
   }
 });

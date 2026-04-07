@@ -2,31 +2,47 @@
 # =============================================================================
 # CS2 Tournament Server - Full Installation Script
 # =============================================================================
-# Installs: SteamCMD, CS2 Dedicated Server, Metamod:Source, SourceMod, get5
+# Installs: SteamCMD, CS2 Dedicated Server, Metamod:Source,
+#           CounterStrikeSharp, MatchZy (Get5 for CS2)
 # Tested on: Ubuntu 22.04 / Debian 12
 # Run as: non-root user with sudo access
 # =============================================================================
 
 set -euo pipefail
 
-# =============================================================================
-# Configuration - Update these versions as needed
-# =============================================================================
-STEAMCMD_DIR="${STEAMCMD_DIR:-$HOME/steamcmd}"
-SERVER_DIR="${CS2_SERVER_DIR:-$HOME/cs2-server}"
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+CONFIG_FILE="$REPO_DIR/config.json"
 
-# Plugin versions - check for updates before tournament
-METAMOD_VERSION="2.0"
-METAMOD_BUILD="1313"
+if [[ ! -f "$CONFIG_FILE" ]]; then
+    echo "[ERROR] config.json not found at $CONFIG_FILE"
+    echo "        Copy config.example.json to config.json and fill in your values."
+    exit 1
+fi
+
+# =============================================================================
+# Parse config.json (requires jq)
+# =============================================================================
+if ! command -v jq &>/dev/null; then
+    echo "[ERROR] jq is required to parse config.json. Install it: sudo apt-get install jq"
+    exit 1
+fi
+
+STEAMCMD_DIR=$(jq -r '.install.steamcmdDir // empty' "$CONFIG_FILE")
+STEAMCMD_DIR="${STEAMCMD_DIR:-$HOME/steamcmd}"
+
+SERVER_DIR=$(jq -r '.server.dir // empty' "$CONFIG_FILE")
+SERVER_DIR="${SERVER_DIR:-$HOME/cs2-server}"
+
+METAMOD_VERSION=$(jq -r '.install.metamodVersion // "2.0"' "$CONFIG_FILE")
+METAMOD_BUILD=$(jq -r '.install.metamodBuild // "1390"' "$CONFIG_FILE")
 METAMOD_URL="https://mms.alliedmods.net/mmsdrop/${METAMOD_VERSION}/mmsource-${METAMOD_VERSION}.0-git${METAMOD_BUILD}-linux.tar.gz"
 
-SOURCEMOD_VERSION="1.12"
-SOURCEMOD_BUILD="7187"
-SOURCEMOD_URL="https://sm.alliedmods.net/smdrop/${SOURCEMOD_VERSION}/sourcemod-${SOURCEMOD_VERSION}.0-git${SOURCEMOD_BUILD}-linux.tar.gz"
+CSS_VERSION=$(jq -r '.install.counterStrikeSharpVersion // "1.0.364"' "$CONFIG_FILE")
+CSS_URL="https://github.com/roflmuffin/CounterStrikeSharp/releases/download/v${CSS_VERSION}/counterstrikesharp-with-runtime-linux-${CSS_VERSION}.zip"
 
-GET5_VERSION="0.15.0"
-GET5_URL="https://github.com/splewis/get5/releases/download/v${GET5_VERSION}/get5-v${GET5_VERSION}.tar.gz"
+MATCHZY_VERSION=$(jq -r '.install.matchzyVersion // "0.8.15"' "$CONFIG_FILE")
+MATCHZY_URL="https://github.com/shobhit-pathak/MatchZy/releases/download/${MATCHZY_VERSION}/MatchZy-${MATCHZY_VERSION}.zip"
 
 # =============================================================================
 # Colors
@@ -56,16 +72,16 @@ if command -v apt-get &>/dev/null; then
     sudo apt-get update -qq
     sudo apt-get install -y -qq \
         lib32gcc-s1 lib32stdc++6 \
-        curl tar gzip wget \
+        curl tar gzip wget unzip jq \
         ca-certificates
 elif command -v dnf &>/dev/null; then
     info "Installing required packages (dnf)..."
     sudo dnf install -y \
         glibc.i686 libstdc++.i686 \
-        curl tar gzip wget \
+        curl tar gzip wget unzip jq \
         ca-certificates
 else
-    warn "Unknown package manager. Ensure lib32gcc, curl, and tar are installed."
+    warn "Unknown package manager. Ensure lib32gcc, curl, tar, unzip, and jq are installed."
 fi
 
 # =============================================================================
@@ -115,7 +131,6 @@ GAMEINFO="$CSGO_DIR/gameinfo.gi"
 if [[ -f "$GAMEINFO" ]]; then
     if ! grep -q "metamod" "$GAMEINFO"; then
         info "Adding Metamod to gameinfo.gi..."
-        # Insert Metamod entry after the first SearchPaths { line
         sed -i '/SearchPaths/,/{/ {
             /^[[:space:]]*{/ a\
 \t\t\tGame\tcsgo/addons/metamod
@@ -129,30 +144,40 @@ else
 fi
 
 # =============================================================================
-# SourceMod
+# CounterStrikeSharp (CS2 plugin runtime)
 # =============================================================================
-info "Installing SourceMod ${SOURCEMOD_VERSION}..."
+info "Installing CounterStrikeSharp ${CSS_VERSION}..."
 cd "$CSGO_DIR"
 
-curl -sSL "$SOURCEMOD_URL" -o /tmp/sourcemod.tar.gz
-tar xzf /tmp/sourcemod.tar.gz
-rm /tmp/sourcemod.tar.gz
+curl -sSL "$CSS_URL" -o /tmp/counterstrikesharp.zip
+unzip -o /tmp/counterstrikesharp.zip -d "$CSGO_DIR"
+rm /tmp/counterstrikesharp.zip
 
 # =============================================================================
-# Get5
+# MatchZy (Get5 replacement for CS2)
 # =============================================================================
-info "Installing get5 v${GET5_VERSION}..."
+info "Installing MatchZy v${MATCHZY_VERSION}..."
 cd "$CSGO_DIR"
 
-curl -sSL "$GET5_URL" -o /tmp/get5.tar.gz
-tar xzf /tmp/get5.tar.gz
-rm /tmp/get5.tar.gz
+curl -sSL "$MATCHZY_URL" -o /tmp/matchzy.zip
+unzip -o /tmp/matchzy.zip -d "$CSGO_DIR"
+rm /tmp/matchzy.zip
 
 # =============================================================================
 # Deploy Configs
 # =============================================================================
 info "Deploying tournament configs..."
-bash "$REPO_DIR/scripts/deploy_config.sh"
+
+# Copy cfg/
+if [[ -d "$REPO_DIR/cfg" ]]; then
+    cp -r "$REPO_DIR/cfg/"* "$CSGO_DIR/cfg/"
+fi
+
+# Copy get5/ match configs
+if [[ -d "$REPO_DIR/get5" ]]; then
+    mkdir -p "$CSGO_DIR/get5"
+    cp -r "$REPO_DIR/get5/"* "$CSGO_DIR/get5/"
+fi
 
 # =============================================================================
 # Create Required Directories
@@ -171,11 +196,14 @@ echo ""
 echo "  Server directory: $SERVER_DIR"
 echo "  SteamCMD:         $STEAMCMD_DIR"
 echo ""
-echo "  Next steps:"
-echo "  1. Edit cfg/server.cfg - set hostname and rcon_password"
-echo "  2. Edit addons/sourcemod/configs/admins_simple.ini - add your SteamID"
-echo "  3. Start the server: bash scripts/start_server.sh"
-echo "  4. Load a match: rcon get5_loadmatch get5/match_bo3.json"
+echo "  Installed plugins:"
+echo "    - Metamod:Source ${METAMOD_VERSION} (build ${METAMOD_BUILD})"
+echo "    - CounterStrikeSharp ${CSS_VERSION}"
+echo "    - MatchZy v${MATCHZY_VERSION}"
 echo ""
-echo "  See docs/QUICK_START.md for detailed instructions."
+echo "  Next steps:"
+echo "  1. Edit config.json with your server settings (passwords, ports, etc.)"
+echo "  2. Launch the dashboard: cd dashboard && npm start"
+echo "  3. Start the server from the Servers tab"
+echo "  4. Connect RCON and load a match"
 echo ""

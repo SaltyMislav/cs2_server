@@ -10,29 +10,23 @@ class SystemMonitor {
 
     for (const { instance, pid } of pids) {
       try {
-        // Use WMIC to get CPU and memory usage
+        // Use PowerShell Get-Process for reliable memory/CPU stats
         const output = execSync(
-          `wmic process where ProcessId=${pid} get WorkingSetSize,KernelModeTime,UserModeTime /FORMAT:CSV`,
-          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 3000 }
+          `powershell -NoProfile -Command "(Get-Process -Id ${pid} | Select-Object WorkingSet64,CPU | ConvertTo-Csv -NoTypeInformation | Select-Object -Last 1)"`,
+          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 }
         );
 
-        const lines = output.trim().split('\n').filter(l => l.trim());
-        if (lines.length >= 2) {
-          const values = lines[lines.length - 1].split(',');
-          // CSV format: Node, KernelModeTime, UserModeTime, WorkingSetSize
-          const kernelTime = parseInt(values[1]) || 0;
-          const userTime = parseInt(values[2]) || 0;
-          const workingSet = parseInt(values[3]) || 0;
+        const line = output.trim().replace(/"/g, '');
+        const values = line.split(',');
+        const workingSet = parseInt(values[0]) || 0;
+        const cpuSeconds = parseFloat(values[1]) || 0;
 
-          results[instance] = {
-            pid,
-            memoryMB: (workingSet / (1024 * 1024)).toFixed(0),
-            cpuTime: ((kernelTime + userTime) / 10000000).toFixed(1), // Convert 100ns units to seconds
-            running: true
-          };
-        } else {
-          results[instance] = { pid, running: false };
-        }
+        results[instance] = {
+          pid,
+          memoryMB: (workingSet / (1024 * 1024)).toFixed(0),
+          cpuTime: cpuSeconds.toFixed(1),
+          running: true
+        };
       } catch {
         results[instance] = { pid, running: false };
       }

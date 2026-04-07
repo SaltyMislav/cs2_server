@@ -3,16 +3,41 @@
 # Start CS2 Dedicated Server
 # =============================================================================
 # Usage: bash scripts/start_server.sh [map]
-# Default map: de_dust2
+# Reads all settings from config.json
 # =============================================================================
 
 set -euo pipefail
 
-SERVER_DIR="${CS2_SERVER_DIR:-$HOME/cs2-server}"
-MAP="${1:-de_dust2}"
-PORT="${CS2_PORT:-27015}"
-TV_PORT="${CS2_TV_PORT:-27020}"
-MAX_PLAYERS="${CS2_MAX_PLAYERS:-12}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+CONFIG_FILE="$REPO_DIR/config.json"
+
+if [[ ! -f "$CONFIG_FILE" ]]; then
+    echo "[ERROR] config.json not found at $CONFIG_FILE"
+    echo "        Copy config.example.json to config.json and fill in your values."
+    exit 1
+fi
+
+# Parse config.json (requires jq)
+if ! command -v jq &>/dev/null; then
+    echo "[ERROR] jq is required to parse config.json. Install it: sudo apt-get install jq"
+    exit 1
+fi
+
+SERVER_DIR=$(jq -r '.server.dir // empty' "$CONFIG_FILE")
+SERVER_DIR="${SERVER_DIR:-$HOME/cs2-server}"
+
+DEFAULT_MAP=$(jq -r '.server.defaultMap // "de_dust2"' "$CONFIG_FILE")
+MAP="${1:-$DEFAULT_MAP}"
+
+MAX_PLAYERS=$(jq -r '.server.maxPlayers // 12' "$CONFIG_FILE")
+
+INSTANCE="${CS2_INSTANCE:-1}"
+PORT=$(jq -r ".instances.\"$INSTANCE\".port // 27015" "$CONFIG_FILE")
+TV_PORT=$(jq -r ".instances.\"$INSTANCE\".tvPort // 27020" "$CONFIG_FILE")
+HOSTNAME=$(jq -r ".instances.\"$INSTANCE\".hostname // \"CS2 Tournament Server $INSTANCE\"" "$CONFIG_FILE")
+RCON_PASSWORD=$(jq -r ".instances.\"$INSTANCE\".rconPassword // empty" "$CONFIG_FILE")
+SV_PASSWORD=$(jq -r ".instances.\"$INSTANCE\".svPassword // empty" "$CONFIG_FILE")
 
 # Verify server exists
 if [[ ! -f "$SERVER_DIR/game/bin/linuxsteamrt64/cs2" ]]; then
@@ -24,6 +49,7 @@ fi
 echo "============================================"
 echo "  Starting CS2 Tournament Server"
 echo "============================================"
+echo "  Instance:    $INSTANCE"
 echo "  Server dir:  $SERVER_DIR"
 echo "  Map:         $MAP"
 echo "  Port:        $PORT"
@@ -33,6 +59,10 @@ echo "============================================"
 echo ""
 
 cd "$SERVER_DIR"
+
+EXTRA_ARGS=""
+if [[ -n "$RCON_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +rcon_password $RCON_PASSWORD"; fi
+if [[ -n "$SV_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_password $SV_PASSWORD"; fi
 
 "$SERVER_DIR/game/bin/linuxsteamrt64/cs2" \
     -dedicated \
@@ -45,17 +75,11 @@ cd "$SERVER_DIR"
     +map "$MAP" \
     +exec server.cfg \
     +tv_port "$TV_PORT" \
-    +tv_enable 1
+    +tv_enable 1 \
+    +hostname "$HOSTNAME" \
+    $EXTRA_ARGS
 
 # =============================================================================
-# Environment Variables:
-#   CS2_SERVER_DIR   - Server installation path (default: ~/cs2-server)
-#   CS2_PORT         - Game server port (default: 27015)
-#   CS2_TV_PORT      - GOTV port (default: 27020)
-#   CS2_MAX_PLAYERS  - Max player slots (default: 12)
-#
-# Examples:
-#   bash scripts/start_server.sh                    # Default (de_dust2)
-#   bash scripts/start_server.sh de_inferno         # Start on Inferno
-#   CS2_PORT=27025 bash scripts/start_server.sh     # Custom port
+# All settings are read from config.json.
+# Override the instance with: CS2_INSTANCE=2 bash scripts/start_server.sh
 # =============================================================================

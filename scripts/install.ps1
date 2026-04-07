@@ -1,33 +1,42 @@
 # =============================================================================
 # CS2 Tournament Server - Windows Installation Script
 # =============================================================================
-# Installs: SteamCMD, CS2 Dedicated Server, Metamod:Source, SourceMod, get5
+# Installs: SteamCMD, CS2 Dedicated Server, Metamod:Source,
+#           CounterStrikeSharp, MatchZy (Get5 for CS2)
 # Run as: Administrator (right-click PowerShell -> Run as Administrator)
 # =============================================================================
 
-param(
-    [string]$SteamCmdDir = "$env:USERPROFILE\steamcmd",
-    [string]$ServerDir = "$env:USERPROFILE\cs2-server"
-)
-
 $ErrorActionPreference = "Stop"
 
-# =============================================================================
-# Plugin Versions - Update before tournament
-# =============================================================================
-$MetamodVersion = "2.0"
-$MetamodBuild = "1313"
+# Load config.json
+$ScriptDir = Split-Path -Parent $PSScriptRoot
+if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path) }
+$ConfigPath = Join-Path $ScriptDir "config.json"
+
+if (-not (Test-Path $ConfigPath)) {
+    Write-Host "[ERROR] config.json not found at $ConfigPath" -ForegroundColor Red
+    Write-Host "        Copy config.example.json to config.json and fill in your values." -ForegroundColor Red
+    exit 1
+}
+
+$Config = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+
+# Read values from config
+$SteamCmdDir = if ($Config.install.steamcmdDir) { $Config.install.steamcmdDir } else { "$env:USERPROFILE\steamcmd" }
+$ServerDir = if ($Config.server.dir) { $Config.server.dir } else { "$env:USERPROFILE\cs2-server" }
+
+# Plugin versions from config
+$MetamodVersion = if ($Config.install.metamodVersion) { $Config.install.metamodVersion } else { "2.0" }
+$MetamodBuild = if ($Config.install.metamodBuild) { $Config.install.metamodBuild } else { "1390" }
 $MetamodUrl = "https://mms.alliedmods.net/mmsdrop/$MetamodVersion/mmsource-$MetamodVersion.0-git$MetamodBuild-windows.zip"
 
-$SourcemodVersion = "1.12"
-$SourcemodBuild = "7187"
-$SourcemodUrl = "https://sm.alliedmods.net/smdrop/$SourcemodVersion/sourcemod-$SourcemodVersion.0-git$SourcemodBuild-windows.zip"
+$CssVersion = if ($Config.install.counterStrikeSharpVersion) { $Config.install.counterStrikeSharpVersion } else { "1.0.364" }
+$CssUrl = "https://github.com/roflmuffin/CounterStrikeSharp/releases/download/v$CssVersion/counterstrikesharp-with-runtime-windows-$CssVersion.zip"
 
-$Get5Version = "0.15.0"
-$Get5Url = "https://github.com/splewis/get5/releases/download/v$Get5Version/get5-v$Get5Version.zip"
+$MatchZyVersion = if ($Config.install.matchzyVersion) { $Config.install.matchzyVersion } else { "0.8.15" }
+$MatchZyUrl = "https://github.com/shobhit-pathak/MatchZy/releases/download/$MatchZyVersion/MatchZy-$MatchZyVersion.zip"
 
-$RepoDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $RepoDir) { $RepoDir = Split-Path -Parent $PSScriptRoot }
+$RepoDir = $ScriptDir
 
 # =============================================================================
 # Helper Functions
@@ -96,28 +105,42 @@ if (Test-Path $gameinfo) {
 }
 
 # =============================================================================
-# SourceMod
+# CounterStrikeSharp (CS2 plugin runtime)
 # =============================================================================
-Write-Info "Installing SourceMod $SourcemodVersion..."
-$smZip = "$env:TEMP\sourcemod.zip"
-Invoke-WebRequest -Uri $SourcemodUrl -OutFile $smZip
-Expand-Archive -Path $smZip -DestinationPath $csgoDir -Force
-Remove-Item $smZip
+Write-Info "Installing CounterStrikeSharp $CssVersion..."
+$cssZip = "$env:TEMP\counterstrikesharp.zip"
+Invoke-WebRequest -Uri $CssUrl -OutFile $cssZip
+Expand-Archive -Path $cssZip -DestinationPath $csgoDir -Force
+Remove-Item $cssZip
 
 # =============================================================================
-# Get5
+# MatchZy (Get5 replacement for CS2)
 # =============================================================================
-Write-Info "Installing get5 v$Get5Version..."
-$get5Zip = "$env:TEMP\get5.zip"
-Invoke-WebRequest -Uri $Get5Url -OutFile $get5Zip
-Expand-Archive -Path $get5Zip -DestinationPath $csgoDir -Force
-Remove-Item $get5Zip
+Write-Info "Installing MatchZy v$MatchZyVersion..."
+$matchzyZip = "$env:TEMP\matchzy.zip"
+Invoke-WebRequest -Uri $MatchZyUrl -OutFile $matchzyZip
+Expand-Archive -Path $matchzyZip -DestinationPath $csgoDir -Force
+Remove-Item $matchzyZip
 
 # =============================================================================
 # Deploy Configs
 # =============================================================================
 Write-Info "Deploying tournament configs..."
-& "$PSScriptRoot\deploy_config.ps1" -ServerDir $ServerDir
+
+# Copy cfg/
+$repoCfg = Join-Path $RepoDir "cfg"
+$serverCfg = Join-Path $csgoDir "cfg"
+if (Test-Path $repoCfg) {
+    Copy-Item -Path "$repoCfg\*" -Destination $serverCfg -Recurse -Force
+}
+
+# Copy get5/ match configs
+$repoGet5 = Join-Path $RepoDir "get5"
+$serverGet5 = Join-Path $csgoDir "get5"
+if (Test-Path $repoGet5) {
+    New-Item -ItemType Directory -Force -Path $serverGet5 | Out-Null
+    Copy-Item -Path "$repoGet5\*" -Destination $serverGet5 -Recurse -Force
+}
 
 # =============================================================================
 # Create Required Directories
@@ -138,9 +161,14 @@ Write-Host ""
 Write-Host "  Server directory: $ServerDir"
 Write-Host "  SteamCMD:         $SteamCmdDir"
 Write-Host ""
+Write-Host "  Installed plugins:"
+Write-Host "    - Metamod:Source $MetamodVersion (build $MetamodBuild)"
+Write-Host "    - CounterStrikeSharp $CssVersion"
+Write-Host "    - MatchZy v$MatchZyVersion"
+Write-Host ""
 Write-Host "  Next steps:"
-Write-Host "  1. Edit cfg\server.cfg - set hostname and rcon_password"
-Write-Host "  2. Edit addons\sourcemod\configs\admins_simple.ini - add your SteamID"
-Write-Host "  3. Launch the dashboard: cd dashboard && npm start"
-Write-Host "  4. Or start manually: .\scripts\start_server.ps1 -Instance 1"
+Write-Host "  1. Edit config.json with your server settings (passwords, ports, etc.)"
+Write-Host "  2. Launch the dashboard: cd dashboard && npm start"
+Write-Host "  3. Start Server 1 from the Servers tab"
+Write-Host "  4. Connect RCON and load a match"
 Write-Host ""

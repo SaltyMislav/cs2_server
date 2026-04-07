@@ -1,29 +1,43 @@
 # =============================================================================
 # Start CS2 Dedicated Server Instance
 # =============================================================================
-# Usage: .\start_server.ps1 -Instance 1        (port 27015, GOTV 27020)
-#        .\start_server.ps1 -Instance 2        (port 27025, GOTV 27030)
+# Usage: .\start_server.ps1 -Instance 1
+#        .\start_server.ps1 -Instance 2
 #        .\start_server.ps1 -Instance 1 -Map de_inferno
 # =============================================================================
 
 param(
     [ValidateSet(1, 2)]
     [int]$Instance = 1,
-    [string]$Map = "de_dust2",
-    [string]$ServerDir = $(if ($env:CS2_SERVER_DIR) { $env:CS2_SERVER_DIR } else { "$env:USERPROFILE\cs2-server" }),
-    [int]$MaxPlayers = 12
+    [string]$Map = ""
 )
 
 $ErrorActionPreference = "Stop"
 
-# Instance port mapping
-$ports = @{
-    1 = @{ Game = 27015; TV = 27020 }
-    2 = @{ Game = 27025; TV = 27030 }
+# Load config.json
+$ScriptDir = Split-Path -Parent $PSScriptRoot
+if (-not $ScriptDir) { $ScriptDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path) }
+$ConfigPath = Join-Path $ScriptDir "config.json"
+
+if (-not (Test-Path $ConfigPath)) {
+    Write-Host "[ERROR] config.json not found at $ConfigPath" -ForegroundColor Red
+    Write-Host "        Copy config.example.json to config.json and fill in your values." -ForegroundColor Red
+    exit 1
 }
 
-$gamePort = $ports[$Instance].Game
-$tvPort = $ports[$Instance].TV
+$Config = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+
+# Read values from config
+$ServerDir = if ($Config.server.dir) { $Config.server.dir } else { "$env:USERPROFILE\cs2-server" }
+$MaxPlayers = if ($Config.server.maxPlayers) { $Config.server.maxPlayers } else { 12 }
+if (-not $Map) { $Map = if ($Config.server.defaultMap) { $Config.server.defaultMap } else { "de_dust2" } }
+
+$InstConfig = $Config.instances."$Instance"
+$gamePort = if ($InstConfig.port) { $InstConfig.port } else { if ($Instance -eq 1) { 27015 } else { 27025 } }
+$tvPort = if ($InstConfig.tvPort) { $InstConfig.tvPort } else { if ($Instance -eq 1) { 27020 } else { 27030 } }
+$Hostname = if ($InstConfig.hostname) { $InstConfig.hostname } else { "CS2 Tournament Server $Instance" }
+$RconPassword = if ($InstConfig.rconPassword) { $InstConfig.rconPassword } else { "" }
+$SvPassword = if ($InstConfig.svPassword) { $InstConfig.svPassword } else { "" }
 
 $cs2Exe = Join-Path $ServerDir "game\bin\win64\cs2.exe"
 if (-not (Test-Path $cs2Exe)) {
@@ -56,7 +70,11 @@ $arguments = @(
     "+exec", "server.cfg"
     "+tv_port", $tvPort
     "+tv_enable", "1"
+    "+hostname", "`"$Hostname`""
 )
+
+if ($RconPassword) { $arguments += @("+rcon_password", $RconPassword) }
+if ($SvPassword) { $arguments += @("+sv_password", $SvPassword) }
 
 Start-Process -FilePath $cs2Exe -ArgumentList $arguments -WorkingDirectory $ServerDir
 

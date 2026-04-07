@@ -1,4 +1,6 @@
 const Store = require('electron-store');
+const path = require('path');
+const fs = require('fs');
 
 const schema = {
   serverDir: { type: 'string', default: '' },
@@ -18,12 +20,68 @@ const schema = {
   webhookEnabled: { type: 'boolean', default: false }
 };
 
+/**
+ * Load config.json from the repo root and map it to the flat ConfigStore keys.
+ */
+function loadConfigFile() {
+  const configPath = path.join(__dirname, '..', '..', 'config.json');
+  if (!fs.existsSync(configPath)) return null;
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const mapped = {};
+
+    if (raw.server) {
+      if (raw.server.dir) mapped.serverDir = raw.server.dir;
+    }
+
+    if (raw.instances) {
+      for (const inst of ['1', '2']) {
+        const ic = raw.instances[inst];
+        if (!ic) continue;
+        if (ic.port) mapped[`server${inst}Port`] = ic.port;
+        if (ic.tvPort) mapped[`server${inst}TvPort`] = ic.tvPort;
+        if (ic.rconPassword) mapped[`server${inst}Rcon`] = ic.rconPassword;
+        if (ic.hostname) mapped[`server${inst}Hostname`] = ic.hostname;
+        if (ic.svPassword) mapped[`server${inst}Password`] = ic.svPassword;
+      }
+    }
+
+    if (raw.webhook) {
+      if (raw.webhook.port) mapped.webhookPort = raw.webhook.port;
+      if (raw.webhook.enabled !== undefined) mapped.webhookEnabled = raw.webhook.enabled;
+    }
+
+    return mapped;
+  } catch {
+    return null;
+  }
+}
+
 class ConfigStore {
   constructor() {
     this.store = new Store({
       name: 'cs2-tournament-config',
       schema
     });
+
+    // On first run (or when config.json changes), seed from config.json
+    this._seedFromConfigFile();
+  }
+
+  _seedFromConfigFile() {
+    const fileConfig = loadConfigFile();
+    if (!fileConfig) return;
+
+    // Apply config.json values as defaults (only if the store value is still default/empty)
+    for (const [key, value] of Object.entries(fileConfig)) {
+      const current = this.store.get(key);
+      const defaultVal = schema[key] ? schema[key].default : undefined;
+      // Overwrite if the stored value is still the default
+      if (current === defaultVal || current === '' || current === 0) {
+        this.store.set(key, value);
+      }
+    }
   }
 
   get(key) {

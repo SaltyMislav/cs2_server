@@ -240,8 +240,10 @@ You can run independent matches on Server 1 and Server 2 simultaneously:
 5. **Logs** page > switch tabs to monitor either server
 
 Each server has its own:
+- Hostname (configured in dashboard Settings)
+- RCON password (configured in dashboard Settings)
+- Server password (configured in dashboard Settings)
 - Game port (27015 / 27025)
 - GOTV port (27020 / 27030)
-- RCON connection
 - Demo recording
 - Log files

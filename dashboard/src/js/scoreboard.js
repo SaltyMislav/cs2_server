@@ -56,19 +56,30 @@ registerPage('scoreboard', {
     // Listen for webhook events
     window.api.webhook.onEvent((event) => {
       this.addWebhookEvent(event);
-      this.refresh(); // Refresh scoreboard on new event
+      this.refresh();
     });
 
-    this._interval = setInterval(() => this.refresh(), 5000);
     await this.refresh();
     await this.loadWebhookEvents();
   },
 
-  destroy() {
+  // Called by the SPA router when this page becomes visible
+  onShow() {
+    if (!this._interval) {
+      this._interval = setInterval(() => this.refresh(), 15000);
+    }
+  },
+
+  // Called by the SPA router when navigating away from this page
+  onHide() {
     if (this._interval) {
       clearInterval(this._interval);
       this._interval = null;
     }
+  },
+
+  destroy() {
+    this.onHide();
   },
 
   async refresh() {
@@ -81,66 +92,62 @@ registerPage('scoreboard', {
       return;
     }
 
-    const status = this.parseGet5Status(result.response);
-    if (!status || !status.matchid) {
-      container.innerHTML = '<div class="empty-state"><p>No active match on this server.</p></div>';
+    const status = this.parseStatus(result.response);
+    if (!status || !status.hostname) {
+      container.innerHTML = '<div class="empty-state"><p>Could not parse server status.</p></div>';
       return;
     }
 
     container.innerHTML = this.renderScoreboard(status);
   },
 
-  parseGet5Status(text) {
-    // get5_status returns key-value pairs or JSON depending on version
-    try {
-      // Try JSON parse first (newer get5 versions)
-      const json = JSON.parse(text);
-      return json;
-    } catch {
-      // Parse text format
-      const status = {};
-      const lines = text.split('\n');
-      for (const line of lines) {
-        const match = line.match(/^(\w+):\s*(.+)$/);
-        if (match) {
-          status[match[1].toLowerCase()] = match[2].trim();
+  parseStatus(text) {
+    const status = {};
+    const lines = text.split('\n');
+    for (const line of lines) {
+      const m = line.match(/^(\w+)\s*:\s*(.+)$/);
+      if (m) {
+        status[m[1].toLowerCase().trim()] = m[2].trim();
+      }
+    }
+
+    // Parse players from the status output
+    const players = [];
+    let inPlayers = false;
+    for (const line of lines) {
+      if (line.includes('#end')) { inPlayers = false; continue; }
+      if (inPlayers) {
+        const parts = line.trim().split(/\s+/);
+        if (parts.length >= 6 && parts[0] !== '#' && !line.includes('BOT')) {
+          players.push({ id: parts[0], name: parts[parts.length - 1].replace(/'/g, '') });
         }
       }
-      return status;
+      if (line.includes('id') && line.includes('time') && line.includes('ping')) {
+        inPlayers = true;
+      }
     }
+    status.players = players;
+    return status;
   },
 
   renderScoreboard(status) {
-    const team1Name = status.team1_name || status.team1?.name || 'Team 1';
-    const team2Name = status.team2_name || status.team2?.name || 'Team 2';
-    const team1Score = status.team1_series_score || status.team1?.series_score || 0;
-    const team2Score = status.team2_series_score || status.team2?.series_score || 0;
-    const mapName = status.map || status.gamestate?.map || '--';
-    const gamePhase = status.gamestate_phase || status.gamestate?.phase || '--';
-    const matchId = status.matchid || '--';
-    const team1MapScore = status.team1_score || status.gamestate?.team1_score || 0;
-    const team2MapScore = status.team2_score || status.gamestate?.team2_score || 0;
+    const hostname = status.hostname || '--';
+    const map = status.map || '--';
+    const playersStr = status.players?.length > 0
+      ? status.players.map(p => `<div class="player-item">${p.name}</div>`).join('')
+      : '<div class="empty-state"><p>No players connected</p></div>';
+
+    // Extract player count from status
+    const playersLine = status.players_count || status.players?.length || 0;
 
     return `
       <div class="scoreboard-container">
         <div class="match-info">
-          Match: ${matchId} | Map: ${mapName} | Phase: ${gamePhase}
+          ${hostname} | Map: ${map}
         </div>
-
-        <div class="score-display">
-          <div class="team-score ct">
-            <div class="team-name">${team1Name}</div>
-            <div class="score">${team1MapScore}</div>
-          </div>
-          <div class="score-separator">:</div>
-          <div class="team-score t">
-            <div class="team-name">${team2Name}</div>
-            <div class="score">${team2MapScore}</div>
-          </div>
-        </div>
-
-        <div class="map-scores">
-          <div class="map-score">Series: ${team1Score} - ${team2Score}</div>
+        <div class="server-players">
+          <h4>Players (${status.players?.length || 0})</h4>
+          ${playersStr}
         </div>
       </div>
     `;

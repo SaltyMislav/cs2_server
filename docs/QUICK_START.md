@@ -40,23 +40,14 @@ CS2_SERVER_DIR=/opt/cs2 bash scripts/install.sh
 
 This installs SteamCMD, CS2 dedicated server (~35GB), Metamod:Source, SourceMod, and get5. First run takes 15-30 minutes.
 
-## Step 3: Configure Your Server
+## Step 3: Add Yourself as Admin
 
-### Set server name and RCON password
-Edit `cfg/server.cfg`:
-```
-hostname "Your Tournament Server Name"
-rcon_password "your_secure_password_here"
-sv_password ""       // Set for private server, empty for public
-```
-
-### Add yourself as admin
 Edit `addons/sourcemod/configs/admins_simple.ini`:
 ```
 "76561198XXXXXXXXX" "99:z"    // Your SteamID64 - find it at steamid.io
 ```
 
-### Redeploy configs to server
+Redeploy configs to server:
 ```powershell
 # Windows
 .\scripts\deploy_config.ps1
@@ -77,9 +68,14 @@ The Electron dashboard will open. On first launch:
 
 1. Go to **Settings** (bottom of sidebar)
 2. Set **CS2 Server Directory** to where you installed CS2 (e.g., `C:\Users\you\cs2-server`)
-3. Set **RCON Password** for Server 1 (must match what you set in `server.cfg`)
-4. Optionally set Server 2 RCON password (can be the same)
-5. Click **Save Settings**
+3. Set per-server settings for **Server 1** and **Server 2**:
+   - **Hostname** - Display name in the server browser
+   - **Server Password** - Leave empty for public, or set for private matches
+   - **RCON Password** - Remote console password for each instance
+   - **Ports** - Game and GOTV ports (defaults: 27015/27020 and 27025/27030)
+4. Click **Save Settings**
+
+> **Note:** `cfg/server.cfg` contains shared settings (rates, security, game rules). Per-instance settings like hostname, RCON password, and server password are configured in the dashboard and passed as launch arguments, so each server can have its own identity.
 
 ## Step 5: Start a Server
 
@@ -167,7 +163,7 @@ The dashboard RCON console, log viewer, and demo browser all have tabs to switch
 
 **Server won't start from dashboard**: Check that the CS2 Server Directory is set correctly in Settings. The path should point to the folder containing `game/bin/win64/cs2.exe`.
 
-**RCON won't connect**: Verify the RCON password in Settings matches `cfg/server.cfg`. Make sure the server is running first. The server needs a few seconds to start up before RCON is available.
+**RCON won't connect**: Verify the RCON password in the dashboard Settings matches what was set for that server instance. Make sure the server is running first. The server needs a few seconds to start up before RCON is available.
 
 **Server won't start (port in use)**: Another process is using port 27015 or 27025. Check with `netstat -ano | findstr 27015` on Windows.
 

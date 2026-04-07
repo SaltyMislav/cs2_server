@@ -10,6 +10,9 @@ function registerPage(name, handler) {
   pages[name] = handler;
 }
 
+// Cache for page DOM elements so they persist across navigation
+const pageCache = {};
+
 // Navigate to a page
 async function navigateTo(pageName) {
   const container = document.getElementById('page-container');
@@ -19,21 +22,36 @@ async function navigateTo(pageName) {
     link.classList.toggle('active', link.dataset.page === pageName);
   });
 
-  // Cleanup current page
-  if (currentPage && pages[currentPage] && pages[currentPage].destroy) {
-    pages[currentPage].destroy();
+  // Hide current page (don't destroy it)
+  if (currentPage && pageCache[currentPage]) {
+    pageCache[currentPage].style.display = 'none';
+    if (pages[currentPage] && pages[currentPage].onHide) {
+      pages[currentPage].onHide();
+    }
   }
 
   currentPage = pageName;
 
-  // Load page
-  if (pages[pageName]) {
-    container.innerHTML = pages[pageName].render();
+  // Show cached page or create new one
+  if (pageCache[pageName]) {
+    pageCache[pageName].style.display = '';
+    if (pages[pageName] && pages[pageName].onShow) {
+      pages[pageName].onShow();
+    }
+  } else if (pages[pageName]) {
+    const wrapper = document.createElement('div');
+    wrapper.dataset.pageName = pageName;
+    wrapper.innerHTML = pages[pageName].render();
+    container.appendChild(wrapper);
+    pageCache[pageName] = wrapper;
     if (pages[pageName].init) {
       await pages[pageName].init();
     }
   } else {
-    container.innerHTML = `<div class="empty-state"><p>Page "${pageName}" not found</p></div>`;
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = `<div class="empty-state"><p>Page "${pageName}" not found</p></div>`;
+    container.appendChild(wrapper);
+    pageCache[pageName] = wrapper;
   }
 }
 

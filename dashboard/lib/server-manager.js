@@ -1,10 +1,15 @@
 const { spawn, execSync } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
-const INSTANCE_CONFIG = {
-  1: { port: 27015, tvPort: 27020 },
-  2: { port: 27025, tvPort: 27030 }
-};
+function loadServerConfig() {
+  const configPath = path.join(__dirname, '..', '..', 'config.json');
+  try {
+    return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch {
+    return {};
+  }
+}
 
 class ServerManager {
   constructor(config) {
@@ -23,43 +28,60 @@ class ServerManager {
       throw new Error(`Server instance ${instance} is already running (PID: ${status.pid})`);
     }
 
-    const port = this.config.get(`server${instance}Port`) || INSTANCE_CONFIG[instance].port;
-    const tvPort = this.config.get(`server${instance}TvPort`) || INSTANCE_CONFIG[instance].tvPort;
+    const fileConfig = loadServerConfig();
+    const instConfig = (fileConfig.instances && fileConfig.instances[String(instance)]) || {};
+    const serverConfig = fileConfig.server || {};
 
-    const hostname = this.config.get(`server${instance}Hostname`) || `CS2 Tournament Server ${instance}`;
-    const rconPassword = this.config.get(`server${instance}Rcon`) || '';
-    const svPassword = this.config.get(`server${instance}Password`) || '';
+    const port = this.config.get(`server${instance}Port`) || instConfig.port || 27015;
+    const tvPort = this.config.get(`server${instance}TvPort`) || instConfig.tvPort || 27020;
+    const hostname = this.config.get(`server${instance}Hostname`) || instConfig.hostname || `CS2 Tournament Server ${instance}`;
+    const rconPassword = this.config.get(`server${instance}Rcon`) || instConfig.rconPassword || '';
+    const svPassword = this.config.get(`server${instance}Password`) || instConfig.svPassword || '';
+    const maxPlayers = String(serverConfig.maxPlayers || 12);
+    const gameType = String(serverConfig.gameType !== undefined ? serverConfig.gameType : 0);
+    const gameMode = String(serverConfig.gameMode !== undefined ? serverConfig.gameMode : 1);
+    const defaultMap = serverConfig.defaultMap || 'de_dust2';
+
+    // Deploy repo configs to server directory before starting
+    this._deployConfigs(serverDir);
 
     const args = [
       '-dedicated',
       '-console',
       '-usercon',
+      '-ip', '0.0.0.0',
       '-port', String(port),
-      '-maxplayers', '12',
-      '+game_type', '0',
-      '+game_mode', '1',
-      '+map', 'de_dust2',
+      '-maxplayers', maxPlayers,
+      '+game_type', gameType,
+      '+game_mode', gameMode,
+      '+map', defaultMap,
       '+exec', 'server.cfg',
       '+tv_port', String(tvPort),
       '+tv_enable', '1',
-      '+hostname', hostname
+      // These come AFTER +exec so they override server.cfg values
+      '+hostname', hostname,
+      '+rcon_password', rconPassword,
+      '+sv_password', svPassword
     ];
 
-    if (rconPassword) args.push('+rcon_password', rconPassword);
-    if (svPassword) args.push('+sv_password', svPassword);
-
-    const child = spawn(cs2Exe, args, {
+    // Use 'cmd /c start' to open a visible console window for the server
+    const argsStr = args.map(a => a.includes(' ') ? `"${a}"` : a).join(' ');
+    const cmdLine = `start "CS2 Server ${instance}" /wait "${cs2Exe}" ${argsStr}`;
+    const child = spawn('cmd.exe', ['/c', cmdLine], {
       detached: true,
       stdio: 'ignore',
-      cwd: serverDir
+      cwd: serverDir,
+      windowsVerbatimArguments: true
     });
 
     child.unref();
 
-    const pid = child.pid;
-    this.config.set(`server${instance}Pid`, pid);
+    // Wait briefly then find the actual cs2.exe PID by port
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const cs2Pid = this._findCs2PidByPort(port);
+    this.config.set(`server${instance}Pid`, cs2Pid || child.pid);
 
-    return pid;
+    return cs2Pid || child.pid;
   }
 
   async stop(instance) {
@@ -78,23 +100,132 @@ class ServerManager {
   }
 
   async getStatus(instance) {
-    const pid = this.config.get(`server${instance}Pid`) || 0;
-    if (!pid) return { running: false, pid: 0, instance };
+    const fileConfig = loadServerConfig();
+    const instConfig = (fileConfig.instances && fileConfig.instances[String(instance)]) || {};
+    const port = this.config.get(`server${instance}Port`) || instConfig.port || 27015;
 
+    // Always try to find cs2.exe by port (most reliable)
+    const pid = this._findCs2PidByPort(port);
+    if (pid) {
+      this.config.set(`server${instance}Pid`, pid);
+      return { running: true, pid, instance };
+    }
+
+    // Fallback: check stored PID
+    const storedPid = this.config.get(`server${instance}Pid`) || 0;
+    if (storedPid) {
+      try {
+        const result = execSync(`tasklist /FI "PID eq ${storedPid}" /NH /FO CSV`, {
+          encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'ignore']
+        });
+        if (result.includes(String(storedPid)) && result.toLowerCase().includes('cs2')) {
+          return { running: true, pid: storedPid, instance };
+        }
+      } catch {
+        // ignore
+      }
+      this.config.set(`server${instance}Pid`, 0);
+    }
+
+    return { running: false, pid: 0, instance };
+  }
+
+  /**
+   * Deploy repo cfg/, addons/, and get5/ to the server's game/csgo/ directory.
+   * Also generates admins_simple.ini from config.json admins list.
+   */
+  _deployConfigs(serverDir) {
+    const repoDir = path.join(__dirname, '..', '..');
+    const csgoDir = path.join(serverDir, 'game', 'csgo');
+
+    // Deploy cfg/
+    this._copyDirRecursive(path.join(repoDir, 'cfg'), path.join(csgoDir, 'cfg'));
+
+    // Deploy addons/ (sourcemod, metamod, plugins)
+    this._copyDirRecursive(path.join(repoDir, 'addons'), path.join(csgoDir, 'addons'));
+
+    // Deploy get5/ match configs
+    this._copyDirRecursive(path.join(repoDir, 'get5'), path.join(csgoDir, 'get5'));
+
+    // Generate admins_simple.ini from config.json
+    this._generateAdminsIni(csgoDir);
+  }
+
+  /**
+   * Generate admins_simple.ini from config.json admins list.
+   */
+  _generateAdminsIni(csgoDir) {
+    const fileConfig = loadServerConfig();
+    const admins = fileConfig.admins;
+    if (!admins || !admins.length) return;
+
+    const lines = [
+      '// Auto-generated from config.json — do not edit directly',
+      ''
+    ];
+    for (const admin of admins) {
+      const comment = admin.comment ? `    // ${admin.comment}` : '';
+      lines.push(`"${admin.steamId}" "${admin.immunity || 0}:${admin.flags || 'z'}"${comment}`);
+    }
+    lines.push('');
+
+    const adminsDir = path.join(csgoDir, 'addons', 'sourcemod', 'configs');
+    if (!fs.existsSync(adminsDir)) fs.mkdirSync(adminsDir, { recursive: true });
+    fs.writeFileSync(path.join(adminsDir, 'admins_simple.ini'), lines.join('\n'), 'utf8');
+  }
+
+  /**
+   * Recursively copy a directory, creating targets as needed.
+   */
+  _copyDirRecursive(src, dest) {
+    if (!fs.existsSync(src)) return;
+    if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
+
+    const entries = fs.readdirSync(src, { withFileTypes: true });
+    for (const entry of entries) {
+      const srcPath = path.join(src, entry.name);
+      const destPath = path.join(dest, entry.name);
+      if (entry.isDirectory()) {
+        this._copyDirRecursive(srcPath, destPath);
+      } else {
+        fs.copyFileSync(srcPath, destPath);
+      }
+    }
+  }
+
+  /**
+   * Find cs2.exe PID listening on a specific port using netstat.
+   */
+  _findCs2PidByPort(port) {
     try {
-      const result = execSync(`tasklist /FI "PID eq ${pid}" /NH /FO CSV`, {
+      const result = execSync(`netstat -ano | findstr LISTENING | findstr :${port}`, {
         encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'ignore']
       });
-      const running = result.includes(String(pid));
-      if (!running) {
-        this.config.set(`server${instance}Pid`, 0);
+      const lines = result.trim().split('\n');
+      for (const line of lines) {
+        const parts = line.trim().split(/\s+/);
+        const pid = parseInt(parts[parts.length - 1], 10);
+        if (pid > 0) {
+          // Verify it's cs2.exe
+          try {
+            const taskInfo = execSync(`tasklist /FI "PID eq ${pid}" /NH /FO CSV`, {
+              encoding: 'utf8',
+              stdio: ['pipe', 'pipe', 'ignore']
+            });
+            if (taskInfo.toLowerCase().includes('cs2')) {
+              return pid;
+            }
+          } catch {
+            // ignore
+          }
+        }
       }
-      return { running, pid: running ? pid : 0, instance };
     } catch {
-      this.config.set(`server${instance}Pid`, 0);
-      return { running: false, pid: 0, instance };
+      // No process found on port
     }
+    return 0;
   }
 }
 

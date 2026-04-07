@@ -1,20 +1,28 @@
 # Demos (large binary files)
-*.dem
-demos/*.dem
+demos/*
+!demos/.gitkeep
 
 # Logs
-logs/*.log
-logs/*.json
-*.log
+logs/*
+!logs/.gitkeep
+
+# Match configs & stats (user-specific, generated from config.json)
+get5/*
+!get5/.gitkeep
 
 # Round backups
-addons/sourcemod/get5/backup/*.cfg
+addons/sourcemod/get5/backup/*
+!addons/sourcemod/get5/backup/.gitkeep
+
+# Admin configs (generated from config.json)
+addons/sourcemod/configs/admins_simple.ini
 
 # Secrets - NEVER commit these
 *.secret
 *.env
 .env
 rcon_password.txt
+config.json
 
 # OS files
 Thumbs.db
