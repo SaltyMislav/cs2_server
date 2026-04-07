@@ -79,7 +79,7 @@ registerPage('webhooks', {
     document.getElementById('save-ext-webhook').onclick = () => this.saveExtWebhook();
 
     // Load saved settings
-    const port = await window.api.config.get('webhookPort') || 27080;
+    const port = await window.api.config.get('webhookPort');
     document.getElementById('webhook-port-display').textContent = port;
 
     const extUrl = await window.api.config.get('extWebhookUrl') || '';

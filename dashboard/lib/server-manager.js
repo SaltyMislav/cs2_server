@@ -32,15 +32,17 @@ class ServerManager {
     const instConfig = (fileConfig.instances && fileConfig.instances[String(instance)]) || {};
     const serverConfig = fileConfig.server || {};
 
-    const port = this.config.get(`server${instance}Port`) || instConfig.port || 27015;
-    const tvPort = this.config.get(`server${instance}TvPort`) || instConfig.tvPort || 27020;
-    const hostname = this.config.get(`server${instance}Hostname`) || instConfig.hostname || `CS2 Tournament Server ${instance}`;
+    const port = this.config.get(`server${instance}Port`) || instConfig.port;
+    const tvPort = this.config.get(`server${instance}TvPort`) || instConfig.tvPort;
+    const hostname = this.config.get(`server${instance}Hostname`) || instConfig.hostname;
     const rconPassword = this.config.get(`server${instance}Rcon`) || instConfig.rconPassword || '';
     const svPassword = this.config.get(`server${instance}Password`) || instConfig.svPassword || '';
     const maxPlayers = String(serverConfig.maxPlayers || 12);
     const gameType = String(serverConfig.gameType !== undefined ? serverConfig.gameType : 0);
     const gameMode = String(serverConfig.gameMode !== undefined ? serverConfig.gameMode : 1);
     const defaultMap = serverConfig.defaultMap || 'de_dust2';
+    const lanMode = serverConfig.lanMode !== undefined ? serverConfig.lanMode : true;
+    const tags = serverConfig.tags || 'tournament,competitive,matchzy';
 
     // Deploy repo configs to server directory before starting
     this._deployConfigs(serverDir);
@@ -61,7 +63,9 @@ class ServerManager {
       // These come AFTER +exec so they override server.cfg values
       '+hostname', hostname,
       '+rcon_password', rconPassword,
-      '+sv_password', svPassword
+      '+sv_password', svPassword,
+      '+sv_lan', lanMode ? '1' : '0',
+      '+sv_tags', tags
     ];
 
     // Use 'cmd /c start' to open a visible console window for the server
@@ -102,7 +106,7 @@ class ServerManager {
   async getStatus(instance) {
     const fileConfig = loadServerConfig();
     const instConfig = (fileConfig.instances && fileConfig.instances[String(instance)]) || {};
-    const port = this.config.get(`server${instance}Port`) || instConfig.port || 27015;
+    const port = this.config.get(`server${instance}Port`) || instConfig.port;
 
     // Always try to find cs2.exe by port (most reliable)
     const pid = this._findCs2PidByPort(port);

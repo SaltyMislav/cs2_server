@@ -25,7 +25,7 @@ registerPage('servers', {
             <span class="status-text" id="status-text-1">Checking...</span>
           </div>
           <div class="server-info" id="server1-info">
-            <span>Port: 27015 | GOTV: 27020</span>
+            <span>Port: -- | GOTV: --</span>
             <span>PID: --</span>
           </div>
           <div class="server-monitor" id="server1-monitor">
@@ -46,7 +46,7 @@ registerPage('servers', {
             <span class="status-text" id="status-text-2">Checking...</span>
           </div>
           <div class="server-info" id="server2-info">
-            <span>Port: 27025 | GOTV: 27030</span>
+            <span>Port: -- | GOTV: --</span>
             <span>PID: --</span>
           </div>
           <div class="server-monitor" id="server2-monitor">
@@ -83,6 +83,18 @@ registerPage('servers', {
     document.getElementById('stop-both').onclick = async () => {
       await this.stopServer(1);
       await this.stopServer(2);
+    };
+
+    // Load configured ports for display
+    this._ports = {
+      1: {
+        game: await window.api.config.get('server1Port'),
+        tv: await window.api.config.get('server1TvPort')
+      },
+      2: {
+        game: await window.api.config.get('server2Port'),
+        tv: await window.api.config.get('server2TvPort')
+      }
     };
 
     await this.refreshAll();
@@ -150,9 +162,10 @@ registerPage('servers', {
       text.style.color = 'var(--danger)';
     }
 
-    const ports = instance === 1 ? '27015 | GOTV: 27020' : '27025 | GOTV: 27030';
+    const p = this._ports && this._ports[instance];
+    const portStr = p ? `${p.game} | GOTV: ${p.tv}` : '-- | GOTV: --';
     info.innerHTML = `
-      <span>Port: ${ports}</span>
+      <span>Port: ${portStr}</span>
       <span>PID: ${status.pid || '--'}</span>
     `;
   }

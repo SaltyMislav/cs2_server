@@ -11,7 +11,7 @@ class WebhookServer extends EventEmitter {
     this.maxEvents = 200;
   }
 
-  async start(port = 27080) {
+  async start(port) {
     if (this.running) return;
 
     this.app = express();

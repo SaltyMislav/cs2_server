@@ -129,8 +129,8 @@ ipcMain.handle('server:statusAll', async () => {
 // =============================================================================
 ipcMain.handle('rcon:connect', async (_, instance) => {
   try {
-    const port = instance === 1 ? config.get('server1Port') || 27015 : config.get('server2Port') || 27025;
-    const password = instance === 1 ? config.get('server1Rcon') || '' : config.get('server2Rcon') || '';
+    const port = config.get(`server${instance}Port`);
+    const password = config.get(`server${instance}Rcon`) || '';
 
     if (rconClients[instance]) {
       rconClients[instance].disconnect();
@@ -242,7 +242,7 @@ ipcMain.handle('webhook:getEvents', () => {
 });
 
 ipcMain.handle('webhook:start', async () => {
-  const port = config.get('webhookPort') || 27080;
+  const port = config.get('webhookPort');
   await webhookServer.start(port);
   return { success: true, port };
 });

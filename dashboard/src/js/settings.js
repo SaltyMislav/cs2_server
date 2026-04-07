@@ -40,11 +40,11 @@ registerPage('settings', {
         <div class="form-row-3">
           <div class="form-group">
             <label>Game Port</label>
-            <input type="number" class="form-input" id="setting-server1Port" value="27015">
+            <input type="number" class="form-input" id="setting-server1Port">
           </div>
           <div class="form-group">
             <label>GOTV Port</label>
-            <input type="number" class="form-input" id="setting-server1TvPort" value="27020">
+            <input type="number" class="form-input" id="setting-server1TvPort">
           </div>
           <div class="form-group">
             <label>RCON Password</label>
@@ -70,11 +70,11 @@ registerPage('settings', {
         <div class="form-row-3">
           <div class="form-group">
             <label>Game Port</label>
-            <input type="number" class="form-input" id="setting-server2Port" value="27025">
+            <input type="number" class="form-input" id="setting-server2Port">
           </div>
           <div class="form-group">
             <label>GOTV Port</label>
-            <input type="number" class="form-input" id="setting-server2TvPort" value="27030">
+            <input type="number" class="form-input" id="setting-server2TvPort">
           </div>
           <div class="form-group">
             <label>RCON Password</label>
@@ -89,7 +89,7 @@ registerPage('settings', {
         </div>
         <div class="form-group">
           <label>Local webhook port (for get5 events)</label>
-          <input type="number" class="form-input" id="setting-webhookPort" value="27080" style="width:150px">
+          <input type="number" class="form-input" id="setting-webhookPort" style="width:150px">
         </div>
       </div>
 
@@ -136,18 +136,15 @@ registerPage('settings', {
     };
 
     document.getElementById('reset-settings').onclick = async () => {
-      const defaults = {
-        serverDir: '', server1Port: 27015, server1TvPort: 27020, server1Rcon: '',
-        server1Hostname: '', server1Password: '',
-        server2Port: 27025, server2TvPort: 27030, server2Rcon: '',
-        server2Hostname: '', server2Password: '', webhookPort: 27080
-      };
-      for (const [k, v] of Object.entries(defaults)) {
-        await window.api.config.set(k, v);
-        const el = document.getElementById(`setting-${k}`);
-        if (el) el.value = v;
+      // Reload all settings from config store (seeded from config.json)
+      const current = await window.api.config.getAll();
+      for (const f of fields) {
+        const el = document.getElementById(`setting-${f}`);
+        if (el && current[f] !== undefined) {
+          el.value = current[f];
+        }
       }
-      showToast('Settings reset to defaults', 'info');
+      showToast('Settings reloaded from config', 'info');
     };
   }
 });
