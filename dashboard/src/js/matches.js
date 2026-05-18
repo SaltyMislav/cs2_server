@@ -4,6 +4,8 @@
 
 registerPage('matches', {
   _configs: [],
+  _editingFilename: null,
+  _editingOriginal: null,
 
   render() {
     return `
@@ -23,8 +25,9 @@ registerPage('matches', {
 
       <div id="match-create-view" class="hidden">
         <div class="card">
-          <div class="card-header">
-            <h3>New Match Configuration</h3>
+          <div class="card-header" style="display:flex;align-items:center;justify-content:space-between">
+            <h3 id="match-form-title">New Match Configuration</h3>
+            <button class="btn btn-secondary btn-sm hidden" id="cancel-edit">Cancel Edit</button>
           </div>
 
           <div class="form-row">
@@ -106,7 +109,7 @@ registerPage('matches', {
           </div>
 
           <div class="btn-group mt-16">
-            <button class="btn btn-primary" id="save-match">Save Config</button>
+            <button class="btn btn-primary" id="save-match"><span id="save-match-label">Save Config</span></button>
             <button class="btn btn-secondary" id="save-and-load-1">Save & Load on Server 1</button>
             <button class="btn btn-secondary" id="save-and-load-2">Save & Load on Server 2</button>
           </div>
@@ -128,11 +131,16 @@ registerPage('matches', {
       document.getElementById('tab-list').classList.remove('active');
       document.getElementById('match-create-view').classList.remove('hidden');
       document.getElementById('match-list-view').classList.add('hidden');
+      if (this._editingFilename) this.resetForm();
     };
 
     document.getElementById('save-match').onclick = () => this.saveMatch();
     document.getElementById('save-and-load-1').onclick = () => this.saveMatch(1);
     document.getElementById('save-and-load-2').onclick = () => this.saveMatch(2);
+    document.getElementById('cancel-edit').onclick = () => {
+      this.resetForm();
+      document.getElementById('tab-list').click();
+    };
 
     await this.refreshList();
   },
@@ -171,6 +179,7 @@ registerPage('matches', {
                 <div class="btn-group">
                   <button class="btn btn-primary btn-sm" onclick="pages.matches.loadOnServer(1, '${c.filename}')">Load S1</button>
                   <button class="btn btn-primary btn-sm" onclick="pages.matches.loadOnServer(2, '${c.filename}')">Load S2</button>
+                  <button class="btn btn-secondary btn-sm" onclick="pages.matches.editConfig('${c.filename}')">Edit</button>
                   <button class="btn btn-danger btn-sm" onclick="pages.matches.deleteConfig('${c.filename}')">Del</button>
                 </div>
               </td>
@@ -202,6 +211,112 @@ registerPage('matches', {
     } else {
       showToast(`Failed: ${result.error}`, 'danger');
     }
+  },
+
+  async editConfig(filename) {
+    const result = await window.api.match.load(filename);
+    if (!result.success) {
+      showToast(`Failed to load: ${result.error}`, 'danger');
+      return;
+    }
+
+    this._editingFilename = filename;
+    this._editingOriginal = result.data;
+
+    document.getElementById('tab-create').classList.add('active');
+    document.getElementById('tab-list').classList.remove('active');
+    document.getElementById('match-create-view').classList.remove('hidden');
+    document.getElementById('match-list-view').classList.add('hidden');
+
+    document.getElementById('match-form-title').textContent = `Edit: ${filename}`;
+    document.getElementById('save-match-label').textContent = 'Update Config';
+    document.getElementById('cancel-edit').classList.remove('hidden');
+
+    this.populateForm(result.data);
+  },
+
+  populateForm(data) {
+    const esc = (v) => String(v == null ? '' : v).replace(/"/g, '&quot;');
+
+    document.getElementById('match-id').value = data.matchid != null ? String(data.matchid) : '';
+    document.getElementById('match-format').value = String(data.num_maps || 3);
+    document.getElementById('match-side-type').value = data.side_type || 'knife';
+
+    const knownMaps = ['de_ancient','de_anubis','de_dust2','de_inferno','de_mirage','de_nuke','de_overpass'];
+    const pool = Array.isArray(data.map_pool) ? data.map_pool : [];
+    const allMaps = Array.from(new Set([...knownMaps, ...pool]));
+    document.getElementById('map-pool').innerHTML = allMaps.map(m => `
+      <label class="map-checkbox"><input type="checkbox" value="${esc(m)}" ${pool.includes(m) ? 'checked' : ''}><span>${esc(m)}</span></label>
+    `).join('');
+
+    this.populateTeam('team1', data.team1);
+    this.populateTeam('team2', data.team2);
+  },
+
+  populateTeam(prefix, team) {
+    const esc = (v) => String(v == null ? '' : v).replace(/"/g, '&quot;');
+    team = team || {};
+
+    document.getElementById(`${prefix}-name`).value = team.name || '';
+    document.getElementById(`${prefix}-tag`).value = team.tag || '';
+    document.getElementById(`${prefix}-flag`).value = team.flag || '';
+
+    const entries = Object.entries(team.players || {});
+    const rowCount = Math.max(5, entries.length);
+    const playersDiv = document.getElementById(`${prefix}-players`);
+    let html = '';
+    for (let i = 0; i < rowCount; i++) {
+      const [sid, name] = entries[i] || ['', ''];
+      html += `<div class="player-row">`
+        + `<input type="text" class="form-input" value="${esc(sid)}" placeholder="76561198000000001">`
+        + `<input type="text" class="form-input" value="${esc(name)}" placeholder="Player${i+1}">`
+        + `</div>`;
+    }
+    playersDiv.innerHTML = html;
+
+    const coachEntry = Object.entries(team.coaches || {})[0] || ['', ''];
+    document.getElementById(`${prefix}-coach-id`).value = coachEntry[0] || '';
+    document.getElementById(`${prefix}-coach-name`).value = coachEntry[1] || '';
+  },
+
+  resetForm() {
+    this._editingFilename = null;
+    this._editingOriginal = null;
+
+    document.getElementById('match-form-title').textContent = 'New Match Configuration';
+    document.getElementById('save-match-label').textContent = 'Save Config';
+    document.getElementById('cancel-edit').classList.add('hidden');
+
+    document.getElementById('match-id').value = '';
+    document.getElementById('match-format').value = '3';
+    document.getElementById('match-side-type').value = 'knife';
+
+    document.getElementById('map-pool').innerHTML = `
+      <label class="map-checkbox"><input type="checkbox" value="de_ancient" checked><span>de_ancient</span></label>
+      <label class="map-checkbox"><input type="checkbox" value="de_anubis" checked><span>de_anubis</span></label>
+      <label class="map-checkbox"><input type="checkbox" value="de_dust2" checked><span>de_dust2</span></label>
+      <label class="map-checkbox"><input type="checkbox" value="de_inferno" checked><span>de_inferno</span></label>
+      <label class="map-checkbox"><input type="checkbox" value="de_mirage" checked><span>de_mirage</span></label>
+      <label class="map-checkbox"><input type="checkbox" value="de_nuke" checked><span>de_nuke</span></label>
+      <label class="map-checkbox"><input type="checkbox" value="de_overpass" checked><span>de_overpass</span></label>
+    `;
+
+    ['team1', 'team2'].forEach(prefix => {
+      document.getElementById(`${prefix}-name`).value = '';
+      document.getElementById(`${prefix}-tag`).value = '';
+      document.getElementById(`${prefix}-flag`).value = '';
+      document.getElementById(`${prefix}-coach-id`).value = '';
+      document.getElementById(`${prefix}-coach-name`).value = '';
+      const playersDiv = document.getElementById(`${prefix}-players`);
+      let html = '';
+      for (let i = 1; i <= 5; i++) {
+        html += `<div class="player-row">`
+          + `<input type="text" class="form-input" placeholder="7656119800000000${i}">`
+          + `<input type="text" class="form-input" placeholder="Player${i}">`
+          + `</div>`;
+      }
+      playersDiv.innerHTML = html;
+    });
   },
 
   buildTeam(prefix) {
@@ -251,9 +366,8 @@ registerPage('matches', {
 
     const mapSides = Array(numMaps).fill(sideType === 'knife' ? 'knife' : 'team1_ct');
 
-    const matchConfig = {
-      matchid: matchId,
-      num_maps: numMaps,
+    const isEditing = !!this._editingFilename;
+    const base = isEditing ? { ...this._editingOriginal } : {
       clinch_series: true,
       players_per_team: 5,
       coaches_per_team: 1,
@@ -262,22 +376,30 @@ registerPage('matches', {
       min_spectators_to_ready: 0,
       skip_veto: false,
       veto_first: 'team1',
-      side_type: sideType,
-      map_sides: mapSides,
       maplist: [],
-      map_pool: mapPool,
-      team1: this.buildTeam('team1'),
-      team2: this.buildTeam('team2'),
-      cvars: {
-        hostname: `Tournament Server - Bo${numMaps}`
-      }
+      cvars: { hostname: `Tournament Server - Bo${numMaps}` }
     };
 
-    const filename = `${matchId}.json`;
+    const matchConfig = {
+      ...base,
+      matchid: matchId,
+      num_maps: numMaps,
+      side_type: sideType,
+      map_sides: mapSides,
+      map_pool: mapPool,
+      team1: this.buildTeam('team1'),
+      team2: this.buildTeam('team2')
+    };
+
+    const filename = this._editingFilename || `${matchId}.json`;
     const result = await window.api.match.save(filename, matchConfig);
 
     if (result.success) {
       showToast(`Config saved: ${filename}`, 'success');
+      if (isEditing) {
+        this.resetForm();
+        document.getElementById('tab-list').click();
+      }
       await this.refreshList();
 
       if (loadOnInstance) {

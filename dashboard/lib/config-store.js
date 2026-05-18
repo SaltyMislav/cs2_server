@@ -41,9 +41,12 @@ function loadConfigFile() {
         if (!ic) continue;
         if (ic.port) mapped[`server${inst}Port`] = ic.port;
         if (ic.tvPort) mapped[`server${inst}TvPort`] = ic.tvPort;
-        if (ic.rconPassword) mapped[`server${inst}Rcon`] = ic.rconPassword;
+        if (ic.rconPassword !== undefined) mapped[`server${inst}Rcon`] = ic.rconPassword;
         if (ic.hostname) mapped[`server${inst}Hostname`] = ic.hostname;
-        if (ic.svPassword) mapped[`server${inst}Password`] = ic.svPassword;
+        // Use hasOwnProperty so an explicit "" in config.json clears the stored password
+        if (Object.prototype.hasOwnProperty.call(ic, 'svPassword')) {
+          mapped[`server${inst}Password`] = ic.svPassword;
+        }
       }
     }
 
@@ -73,11 +76,21 @@ class ConfigStore {
     const fileConfig = loadConfigFile();
     if (!fileConfig) return;
 
-    // Apply config.json values as defaults (only if the store value is still default/empty)
+    // Password fields are canonical from config.json — always sync them so an
+    // explicit "" in config.json can clear a stale stored password. Other
+    // fields only seed when the store is still at its default.
+    const passwordFields = new Set([
+      'server1Password', 'server2Password',
+      'server1Rcon', 'server2Rcon'
+    ]);
+
     for (const [key, value] of Object.entries(fileConfig)) {
+      if (passwordFields.has(key)) {
+        this.store.set(key, value);
+        continue;
+      }
       const current = this.store.get(key);
       const defaultVal = schema[key] ? schema[key].default : undefined;
-      // Overwrite if the stored value is still the default
       if (current === defaultVal || current === '' || current === 0) {
         this.store.set(key, value);
       }

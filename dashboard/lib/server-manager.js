@@ -68,8 +68,10 @@ class ServerManager {
       '+sv_tags', tags
     ];
 
-    // Use 'cmd /c start' to open a visible console window for the server
-    const argsStr = args.map(a => a.includes(' ') ? `"${a}"` : a).join(' ');
+    // Use 'cmd /c start' to open a visible console window for the server.
+    // Quote empty strings too — otherwise an empty value collapses during join
+    // and the next +cvar gets misparsed as the previous cvar's value.
+    const argsStr = args.map(a => (a === '' || a.includes(' ')) ? `"${a}"` : a).join(' ');
     const cmdLine = `start "CS2 Server ${instance}" /wait "${cs2Exe}" ${argsStr}`;
     const child = spawn('cmd.exe', ['/c', cmdLine], {
       detached: true,
