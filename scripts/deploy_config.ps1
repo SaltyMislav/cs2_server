@@ -37,9 +37,11 @@ Write-Info "Deploying .cfg files to $CsgoDir\cfg\..."
 Copy-Item -Path "$RepoDir\cfg\*.cfg" -Destination "$CsgoDir\cfg\" -Force
 
 # Deploy get5 match configs
+# MatchZy reads from <csgo>/get5/ (not <csgo>/cfg/get5/), matching the path
+# passed to `matchzy_loadmatch get5/<file>.json`.
 Write-Info "Deploying get5 match configs..."
-New-Item -ItemType Directory -Force -Path "$CsgoDir\cfg\get5" | Out-Null
-Copy-Item -Path "$RepoDir\get5\*.json" -Destination "$CsgoDir\cfg\get5\" -Force
+New-Item -ItemType Directory -Force -Path "$CsgoDir\get5" | Out-Null
+Copy-Item -Path "$RepoDir\get5\*.json" -Destination "$CsgoDir\get5\" -Force
 
 # Deploy get5 plugin config
 Write-Info "Deploying get5 plugin config..."
@@ -68,6 +70,55 @@ New-Item -ItemType Directory -Force -Path "$CsgoDir\demos\server2" | Out-Null
 New-Item -ItemType Directory -Force -Path "$CsgoDir\logs\server1" | Out-Null
 New-Item -ItemType Directory -Force -Path "$CsgoDir\logs\server2" | Out-Null
 New-Item -ItemType Directory -Force -Path "$CsgoDir\addons\sourcemod\get5\backup" | Out-Null
+
+# Deploy admins from config.json -> MatchZy + CounterStrikeSharp
+# config.json `admins` is the source of truth; runtime admin files are regenerated.
+$configJsonPath = Join-Path $RepoDir "config.json"
+if (Test-Path $configJsonPath) {
+    $configJson = Get-Content $configJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $validAdmins = @($configJson.admins | Where-Object { $_.steamId -match '^7656119[89]\d{9}$' })
+
+    if ($validAdmins.Count -eq 0) {
+        Write-Warn "No valid SteamID64 entries in config.json admins -skipping admin deployment."
+    } else {
+        Write-Info "Deploying $($validAdmins.Count) admin(s) from config.json..."
+
+        $matchzyDir = "$CsgoDir\cfg\MatchZy"
+        $cssConfigsDir = "$CsgoDir\addons\counterstrikesharp\configs"
+        New-Item -ItemType Directory -Force -Path $matchzyDir | Out-Null
+        New-Item -ItemType Directory -Force -Path $cssConfigsDir | Out-Null
+
+        # PS 5.1 ConvertTo-Json unwraps single-element arrays; build JSON as strings for control.
+        $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+
+        # MatchZy admins.json: { "<steamid64>": "<css-flag>" }
+        $matchzyEntries = foreach ($a in $validAdmins) {
+            $flag = if ($a.flags -match 'z') { '@css/root' } else { '@css/generic' }
+            "  `"$($a.steamId)`": `"$flag`""
+        }
+        $matchzyJson = "{`n" + ($matchzyEntries -join ",`n") + "`n}`n"
+        [System.IO.File]::WriteAllText("$matchzyDir\admins.json", $matchzyJson, $utf8NoBom)
+
+        # CounterStrikeSharp admins.json: { "<name>": { identity, immunity, flags: [...] } }
+        $cssEntries = @()
+        $i = 0
+        foreach ($a in $validAdmins) {
+            $i++
+            $key = if ($a.comment) { "$($a.comment) [$($a.steamId)]" } else { "Admin$i [$($a.steamId)]" }
+            $flag = if ($a.flags -match 'z') { '@css/root' } else { '@css/generic' }
+            $imm = [int]$a.immunity
+            $cssEntries += "  `"$key`": {`n    `"identity`": `"$($a.steamId)`",`n    `"immunity`": $imm,`n    `"flags`": [`"$flag`"]`n  }"
+        }
+        $cssJson = "{`n" + ($cssEntries -join ",`n") + "`n}`n"
+        [System.IO.File]::WriteAllText("$cssConfigsDir\admins.json", $cssJson, $utf8NoBom)
+
+        # MatchZy whitelist.cfg: one SteamID per line
+        $whitelistContent = (($validAdmins | ForEach-Object { $_.steamId }) -join "`n") + "`n"
+        [System.IO.File]::WriteAllText("$matchzyDir\whitelist.cfg", $whitelistContent, $utf8NoBom)
+    }
+} else {
+    Write-Warn "config.json not found at $configJsonPath -skipping admin deployment."
+}
 
 Write-Host ""
 Write-Info "Config deployment complete!"

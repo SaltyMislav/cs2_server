@@ -32,7 +32,10 @@ contextBridge.exposeInMainWorld('api', {
     load: (filename) => ipcRenderer.invoke('match:load', filename),
     save: (filename, data) => ipcRenderer.invoke('match:save', filename, data),
     delete: (filename) => ipcRenderer.invoke('match:delete', filename),
-    loadOnServer: (instance, filename) => ipcRenderer.invoke('match:loadOnServer', instance, filename)
+    loadOnServer: (instance, filename) => ipcRenderer.invoke('match:loadOnServer', instance, filename),
+    getLoadedAll: () => ipcRenderer.invoke('match:getLoadedAll'),
+    clearLoaded: (instance) => ipcRenderer.invoke('match:clearLoaded', instance),
+    endMatch: (instance) => ipcRenderer.invoke('match:endMatch', instance)
   },
 
   // Scoreboard

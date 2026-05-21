@@ -31,6 +31,9 @@ registerPage('servers', {
           <div class="server-monitor" id="server1-monitor">
             <span>Memory: -- | CPU Time: --</span>
           </div>
+          <div class="server-match" id="server1-match">
+            <span>Match: <em>none loaded</em></span>
+          </div>
         </div>
 
         <div class="card server-card" id="server2-card">
@@ -51,6 +54,9 @@ registerPage('servers', {
           </div>
           <div class="server-monitor" id="server2-monitor">
             <span>Memory: -- | CPU Time: --</span>
+          </div>
+          <div class="server-match" id="server2-match">
+            <span>Match: <em>none loaded</em></span>
           </div>
         </div>
       </div>
@@ -142,6 +148,58 @@ registerPage('servers', {
       } else if (monEl) {
         monEl.innerHTML = `<span>Memory: -- | CPU Time: --</span>`;
       }
+    }
+
+    // Loaded-match display (per instance)
+    const loaded = await window.api.match.getLoadedAll();
+    for (const inst of [1, 2]) {
+      this.updateMatchUI(inst, loaded[inst]);
+    }
+  },
+
+  updateMatchUI(instance, info) {
+    const el = document.getElementById(`server${instance}-match`);
+    if (!el) return;
+    if (!info) {
+      el.innerHTML = `<span>Match: <em>none loaded</em></span>`;
+      return;
+    }
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[c]));
+    const format = info.numMaps ? `Bo${esc(info.numMaps)}` : (info.external ? 'external' : '?');
+    const when = info.loadedAt ? new Date(info.loadedAt).toLocaleTimeString() : '';
+    const phase = info.phase ? `<span class="text-muted">[${esc(info.phase)}]</span>` : '';
+    const mismatch = info.mismatch
+      ? ` <span style="color:var(--warning,#f0ad4e)" title="Live matchid ${esc(info.liveMatchid)} differs from dashboard's ${esc(info.matchid)}">&#9888; drift</span>`
+      : '';
+    const tooltip = info.external
+      ? `external matchid ${esc(info.matchid)}`
+      : `${esc(info.filename)} (matchid ${esc(info.matchid)}, loaded ${esc(when)})`;
+    el.innerHTML = `
+      <span title="${tooltip}">
+        Match: <strong>${esc(info.filename)}</strong> &mdash; ${esc(info.team1)} vs ${esc(info.team2)} (${format}) ${phase}${mismatch}
+      </span>
+      <div class="btn-group">
+        <button class="btn btn-danger btn-sm" onclick="pages.servers.endMatch(${instance})" title="Send matchzy_endmatch to the server">End</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.clearMatch(${instance})" title="Clear the dashboard marker only">Clear</button>
+      </div>
+    `;
+  },
+
+  async clearMatch(instance) {
+    await window.api.match.clearLoaded(instance);
+    this.updateMatchUI(instance, null);
+  },
+
+  async endMatch(instance) {
+    if (!confirm(`End the current match on Server ${instance}? This sends matchzy_endmatch over RCON.`)) return;
+    const result = await window.api.match.endMatch(instance);
+    if (result.success) {
+      showToast(`Match ended on Server ${instance}`, 'info');
+      this.updateMatchUI(instance, null);
+    } else {
+      showToast(`Failed: ${result.error}`, 'danger');
     }
   },
 

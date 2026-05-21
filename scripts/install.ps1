@@ -27,10 +27,10 @@ $ServerDir = if ($Config.server.dir) { $Config.server.dir } else { "$env:USERPRO
 
 # Plugin versions from config
 $MetamodVersion = if ($Config.install.metamodVersion) { $Config.install.metamodVersion } else { "2.0" }
-$MetamodBuild = if ($Config.install.metamodBuild) { $Config.install.metamodBuild } else { "1390" }
-$MetamodUrl = "https://mms.alliedmods.net/mmsdrop/$MetamodVersion/mmsource-$MetamodVersion.0-git$MetamodBuild-windows.zip"
+$MetamodBuild = if ($Config.install.metamodBuild) { $Config.install.metamodBuild } else { "1401" }
+$MetamodUrl = "https://github.com/alliedmodders/metamod-source/releases/download/$MetamodVersion.0.$MetamodBuild/mmsource-$MetamodVersion.0-git$MetamodBuild-windows.zip"
 
-$CssVersion = if ($Config.install.counterStrikeSharpVersion) { $Config.install.counterStrikeSharpVersion } else { "1.0.364" }
+$CssVersion = if ($Config.install.counterStrikeSharpVersion) { $Config.install.counterStrikeSharpVersion } else { "1.0.368" }
 $CssUrl = "https://github.com/roflmuffin/CounterStrikeSharp/releases/download/v$CssVersion/counterstrikesharp-with-runtime-windows-$CssVersion.zip"
 
 $MatchZyVersion = if ($Config.install.matchzyVersion) { $Config.install.matchzyVersion } else { "0.8.15" }

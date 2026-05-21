@@ -36,22 +36,49 @@ registerPage('matches', {
               <input type="text" class="form-input" id="match-id" placeholder="bo3_playoffs_001">
             </div>
             <div class="form-group">
-              <label>Format</label>
+              <label>Format <span id="match-format-hint" class="text-muted" style="font-size:11px"></span></label>
               <select class="form-select" id="match-format">
                 <option value="1">Best of 1</option>
                 <option value="3" selected>Best of 3</option>
                 <option value="5">Best of 5</option>
+                <option value="wingman">Wingman (2v2)</option>
               </select>
             </div>
           </div>
 
-          <div class="form-group">
-            <label>Side Selection</label>
-            <select class="form-select" id="match-side-type" style="width:200px">
-              <option value="knife" selected>Knife Round</option>
-              <option value="standard">Standard (Team1=CT)</option>
-              <option value="never_knife">No Knife</option>
-            </select>
+          <div class="form-row mt-8" style="gap:16px">
+            <div class="form-group">
+              <label>Side Selection</label>
+              <select class="form-select" id="match-side-type" style="width:200px">
+                <option value="knife" selected>Knife Round</option>
+                <option value="standard">Standard (Pick Sides)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>First to Ban</label>
+              <select class="form-select" id="match-veto-first" style="width:200px">
+                <option value="team1" selected>Team 1</option>
+                <option value="team2">Team 2</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Ready-Up Rules -->
+          <div class="form-row-3 mt-8">
+            <div class="form-group">
+              <label>Min Players to Ready</label>
+              <input type="number" class="form-input" id="match-min-ready" value="5" min="1" max="5">
+            </div>
+            <div class="form-group">
+              <label>Coaches per Team</label>
+              <input type="number" class="form-input" id="match-coaches-per-team" value="0" min="0" max="2">
+            </div>
+            <div class="form-group">
+              <label style="display:flex;align-items:center;gap:8px;margin-top:24px">
+                <input type="checkbox" id="match-coaches-must-ready" disabled>
+                Coaches must ready up
+              </label>
+            </div>
           </div>
 
           <!-- Map Pool -->
@@ -84,8 +111,10 @@ registerPage('matches', {
               <div class="player-row"><input type="text" class="form-input" placeholder="76561198000000004"><input type="text" class="form-input" placeholder="Player4"></div>
               <div class="player-row"><input type="text" class="form-input" placeholder="76561198000000005"><input type="text" class="form-input" placeholder="Player5"></div>
             </div>
-            <label class="mt-8 mb-8" style="font-size:12px;color:var(--text-secondary)">Coach (optional)</label>
-            <div class="player-row"><input type="text" class="form-input" id="team1-coach-id" placeholder="76561198000000006"><input type="text" class="form-input" id="team1-coach-name" placeholder="Coach"></div>
+            <div id="team1-coach-wrapper" class="hidden">
+              <label class="mt-8 mb-8" style="font-size:12px;color:var(--text-secondary)">Coach (optional)</label>
+              <div class="player-row"><input type="text" class="form-input" id="team1-coach-id" placeholder="76561198000000006"><input type="text" class="form-input" id="team1-coach-name" placeholder="Coach"></div>
+            </div>
           </div>
 
           <!-- Team 2 -->
@@ -104,8 +133,10 @@ registerPage('matches', {
               <div class="player-row"><input type="text" class="form-input" placeholder="76561198000000014"><input type="text" class="form-input" placeholder="Player4"></div>
               <div class="player-row"><input type="text" class="form-input" placeholder="76561198000000015"><input type="text" class="form-input" placeholder="Player5"></div>
             </div>
-            <label class="mt-8 mb-8" style="font-size:12px;color:var(--text-secondary)">Coach (optional)</label>
-            <div class="player-row"><input type="text" class="form-input" id="team2-coach-id" placeholder="76561198000000016"><input type="text" class="form-input" id="team2-coach-name" placeholder="Coach"></div>
+            <div id="team2-coach-wrapper" class="hidden">
+              <label class="mt-8 mb-8" style="font-size:12px;color:var(--text-secondary)">Coach (optional)</label>
+              <div class="player-row"><input type="text" class="form-input" id="team2-coach-id" placeholder="76561198000000016"><input type="text" class="form-input" id="team2-coach-name" placeholder="Coach"></div>
+            </div>
           </div>
 
           <div class="btn-group mt-16">
@@ -142,7 +173,34 @@ registerPage('matches', {
       document.getElementById('tab-list').click();
     };
 
+    document.getElementById('match-coaches-per-team').addEventListener('input', () => this.syncCoachVisibility());
+    document.getElementById('match-format').addEventListener('change', () => this.syncFormatHint());
+
+    this.syncFormatHint();
+
     await this.refreshList();
+  },
+
+  syncCoachVisibility() {
+    const count = parseInt(document.getElementById('match-coaches-per-team').value, 10) || 0;
+    const mustReady = document.getElementById('match-coaches-must-ready');
+    mustReady.disabled = count === 0;
+    if (count === 0) mustReady.checked = false;
+    document.getElementById('team1-coach-wrapper').classList.toggle('hidden', count === 0);
+    document.getElementById('team2-coach-wrapper').classList.toggle('hidden', count === 0);
+  },
+
+  // Parse the format-select value into {numMaps, playersPerTeam, wingman, label}
+  parseFormat(value) {
+    if (value === 'wingman') return { numMaps: 1, playersPerTeam: 2, wingman: true, label: 'Wingman' };
+    const n = parseInt(value, 10) || 1;
+    return { numMaps: n, playersPerTeam: 5, wingman: false, label: `Bo${n}` };
+  },
+
+  syncFormatHint() {
+    const fmt = this.parseFormat(document.getElementById('match-format').value);
+    document.getElementById('match-format-hint').textContent =
+      ` — ${fmt.playersPerTeam} player${fmt.playersPerTeam === 1 ? '' : 's'} per team`;
   },
 
   async refreshList() {
@@ -172,7 +230,7 @@ registerPage('matches', {
             <tr>
               <td style="font-family:var(--font-mono);font-size:12px">${c.filename}</td>
               <td>${c.matchid || '--'}</td>
-              <td>Bo${c.num_maps || '?'}</td>
+              <td>${c.wingman ? 'Wingman' : `Bo${c.num_maps || '?'}`}</td>
               <td>${c.team1 || '?'} vs ${c.team2 || '?'}</td>
               <td class="text-muted" style="font-size:12px">${formatDate(c.modified)}</td>
               <td>
@@ -191,16 +249,18 @@ registerPage('matches', {
   },
 
   async loadOnServer(instance, filename) {
+    showToast(`Loading ${filename} on Server ${instance}…`, 'info');
     const result = await window.api.match.loadOnServer(instance, filename);
     if (result.success) {
-      showToast(`Match loaded on Server ${instance}`, 'success');
+      showToast(result.message || `Match loaded on Server ${instance} (phase: ${result.phase || 'warmup'})`, 'success');
     } else {
       showToast(`Failed: ${result.error}`, 'danger');
     }
   },
 
   async deleteConfig(filename) {
-    if (filename.startsWith('example_') || filename.startsWith('match_bo')) {
+    const protectedNames = new Set(['bo1.json', 'bo3.json', 'bo5.json', 'wingman.json']);
+    if (filename.startsWith('example_') || filename.startsWith('match_bo') || protectedNames.has(filename)) {
       showToast('Cannot delete template configs', 'danger');
       return;
     }
@@ -239,11 +299,24 @@ registerPage('matches', {
     const esc = (v) => String(v == null ? '' : v).replace(/"/g, '&quot;');
 
     document.getElementById('match-id').value = data.matchid != null ? String(data.matchid) : '';
-    document.getElementById('match-format').value = String(data.num_maps || 3);
-    document.getElementById('match-side-type').value = data.side_type || 'knife';
+    document.getElementById('match-format').value = data.wingman ? 'wingman' : String(data.num_maps || 3);
+    // Side type is either 'knife' or 'standard'; map any legacy value
+    // (never_knife, always_knife, etc.) to the closest of those two.
+    const rawSide = data.side_type || 'knife';
+    document.getElementById('match-side-type').value = rawSide === 'always_knife' ? 'knife' : (rawSide === 'knife' ? 'knife' : 'standard');
+    document.getElementById('match-veto-first').value = data.veto_first === 'team2' ? 'team2' : 'team1';
+
+    document.getElementById('match-min-ready').value = String(data.min_players_to_ready != null ? data.min_players_to_ready : 5);
+    document.getElementById('match-coaches-per-team').value = String(data.coaches_per_team != null ? data.coaches_per_team : 0);
+    document.getElementById('match-coaches-must-ready').checked = !!data.coaches_must_ready;
+    this.syncCoachVisibility();
+    this.syncFormatHint();
 
     const knownMaps = ['de_ancient','de_anubis','de_dust2','de_inferno','de_mirage','de_nuke','de_overpass'];
-    const pool = Array.isArray(data.map_pool) ? data.map_pool : [];
+    // MatchZy 0.15+ uses `maplist`. Fall back to `map_pool` for legacy files.
+    const pool = Array.isArray(data.maplist) && data.maplist.length
+      ? data.maplist
+      : (Array.isArray(data.map_pool) ? data.map_pool : []);
     const allMaps = Array.from(new Set([...knownMaps, ...pool]));
     document.getElementById('map-pool').innerHTML = allMaps.map(m => `
       <label class="map-checkbox"><input type="checkbox" value="${esc(m)}" ${pool.includes(m) ? 'checked' : ''}><span>${esc(m)}</span></label>
@@ -290,6 +363,13 @@ registerPage('matches', {
     document.getElementById('match-id').value = '';
     document.getElementById('match-format').value = '3';
     document.getElementById('match-side-type').value = 'knife';
+    document.getElementById('match-veto-first').value = 'team1';
+
+    document.getElementById('match-min-ready').value = '5';
+    document.getElementById('match-coaches-per-team').value = '0';
+    document.getElementById('match-coaches-must-ready').checked = false;
+    this.syncCoachVisibility();
+    this.syncFormatHint();
 
     document.getElementById('map-pool').innerHTML = `
       <label class="map-checkbox"><input type="checkbox" value="de_ancient" checked><span>de_ancient</span></label>
@@ -319,7 +399,7 @@ registerPage('matches', {
     });
   },
 
-  buildTeam(prefix) {
+  buildTeam(prefix, coachesEnabled = false) {
     const name = document.getElementById(`${prefix}-name`).value || `Team ${prefix === 'team1' ? 'Alpha' : 'Bravo'}`;
     const tag = document.getElementById(`${prefix}-tag`).value || name.substring(0, 5).toUpperCase();
     const flag = document.getElementById(`${prefix}-flag`).value || 'US';
@@ -337,13 +417,55 @@ registerPage('matches', {
 
     const team = { name, tag, flag, players };
 
-    const coachId = document.getElementById(`${prefix}-coach-id`).value.trim();
-    const coachName = document.getElementById(`${prefix}-coach-name`).value.trim();
-    if (coachId) {
-      team.coaches = { [coachId]: coachName || 'Coach' };
+    if (coachesEnabled) {
+      const coachId = document.getElementById(`${prefix}-coach-id`).value.trim();
+      const coachName = document.getElementById(`${prefix}-coach-name`).value.trim();
+      if (coachId) {
+        team.coaches = { [coachId]: coachName || 'Coach' };
+      }
     }
 
     return team;
+  },
+
+  // Collect warnings (not errors) about the form before saving.
+  // Returns an array of human-readable strings.
+  validateForm({ minReady, fmt }) {
+    const warnings = [];
+    const sidRe = /^7656119\d{10}$/;
+    const allIds = [];
+
+    for (const prefix of ['team1', 'team2']) {
+      const rows = document.querySelectorAll(`#${prefix}-players .player-row`);
+      const teamIds = [];
+      rows.forEach(row => {
+        const sid = row.querySelectorAll('input')[0].value.trim();
+        if (sid) {
+          teamIds.push(sid);
+          allIds.push(sid);
+          if (!sidRe.test(sid)) warnings.push(`${prefix}: "${sid}" is not a valid SteamID64`);
+        }
+      });
+      if (teamIds.length === 0) {
+        // MatchZy 0.8.15 treats an empty roster as a strict whitelist of zero
+        // players, kicking anyone who tries to connect. Loudly warn — this is
+        // the #1 cause of "config loaded but nobody can play".
+        warnings.push(`${prefix} has NO players — MatchZy 0.8.15 will kick everyone who tries to connect (NOT ALLOWED kick). Add at least one SteamID64.`);
+      } else if (teamIds.length < minReady) {
+        warnings.push(`${prefix} has ${teamIds.length} player(s) but min_players_to_ready is ${minReady}`);
+      }
+      if (teamIds.length > 0 && teamIds.length < fmt.playersPerTeam) {
+        warnings.push(`${prefix} has ${teamIds.length} player(s); ${fmt.label} expects ${fmt.playersPerTeam} per team`);
+      }
+    }
+
+    const seen = new Set();
+    for (const id of allIds) {
+      if (seen.has(id)) warnings.push(`Duplicate SteamID64 across roster: ${id}`);
+      seen.add(id);
+    }
+
+    return warnings;
   },
 
   async saveMatch(loadOnInstance = null) {
@@ -353,43 +475,64 @@ registerPage('matches', {
       return;
     }
 
-    const numMaps = parseInt(document.getElementById('match-format').value);
+    const fmt = this.parseFormat(document.getElementById('match-format').value);
     const sideType = document.getElementById('match-side-type').value;
+    const vetoFirst = document.getElementById('match-veto-first').value === 'team2' ? 'team2' : 'team1';
 
     const mapChecks = document.querySelectorAll('#map-pool input[type=checkbox]:checked');
     const mapPool = Array.from(mapChecks).map(c => c.value);
 
-    if (mapPool.length < numMaps) {
-      showToast(`Need at least ${numMaps} maps in pool for Bo${numMaps}`, 'danger');
+    if (mapPool.length < fmt.numMaps) {
+      showToast(`Need at least ${fmt.numMaps} map(s) in pool for ${fmt.label}`, 'danger');
       return;
     }
 
-    const mapSides = Array(numMaps).fill(sideType === 'knife' ? 'knife' : 'team1_ct');
+    const minReady = Math.max(1, Math.min(fmt.playersPerTeam, parseInt(document.getElementById('match-min-ready').value, 10) || fmt.playersPerTeam));
+    const coachesPerTeam = Math.max(0, Math.min(2, parseInt(document.getElementById('match-coaches-per-team').value, 10) || 0));
+    const coachesMustReady = coachesPerTeam > 0 && document.getElementById('match-coaches-must-ready').checked;
+
+    const warnings = this.validateForm({ minReady, fmt });
+    if (warnings.length > 0) {
+      const proceed = confirm(`Warnings:\n\n- ${warnings.join('\n- ')}\n\nSave anyway?`);
+      if (!proceed) return;
+    }
 
     const isEditing = !!this._editingFilename;
     const base = isEditing ? { ...this._editingOriginal } : {
       clinch_series: true,
-      players_per_team: 5,
-      coaches_per_team: 1,
-      coaches_must_ready: true,
-      min_players_to_ready: 5,
       min_spectators_to_ready: 0,
       skip_veto: false,
       veto_first: 'team1',
       maplist: [],
-      cvars: { hostname: `Tournament Server - Bo${numMaps}` }
+      cvars: { hostname: `Tournament Server - ${fmt.label}` }
     };
+
+    // MatchZy 0.8.15 needs `map_sides` present (a missing key crashes the
+    // server on the first changelevel - see project_matchzy_map_sides_required).
+    // But pre-filled values skip the runtime side-selection prompt entirely;
+    // an empty array lets MatchZy populate it via the knife round / `.ct`/`.t`
+    // chat commands during veto. Empty array satisfies both constraints.
+    const mapSides = [];
 
     const matchConfig = {
       ...base,
       matchid: matchId,
-      num_maps: numMaps,
+      num_maps: fmt.numMaps,
+      players_per_team: fmt.playersPerTeam,
+      wingman: fmt.wingman,
       side_type: sideType,
+      veto_first: vetoFirst,
       map_sides: mapSides,
-      map_pool: mapPool,
-      team1: this.buildTeam('team1'),
-      team2: this.buildTeam('team2')
+      maplist: mapPool,
+      coaches_per_team: coachesPerTeam,
+      coaches_must_ready: coachesMustReady,
+      min_players_to_ready: minReady,
+      team1: this.buildTeam('team1', coachesPerTeam > 0),
+      team2: this.buildTeam('team2', coachesPerTeam > 0)
     };
+    // Drop legacy `map_pool` carried over from older configs - MatchZy 0.15+
+    // ignores it but it bloats the file and is misleading next to `maplist`.
+    delete matchConfig.map_pool;
 
     const filename = this._editingFilename || `${matchId}.json`;
     const result = await window.api.match.save(filename, matchConfig);

@@ -38,9 +38,11 @@ info "Deploying .cfg files to $CSGO_DIR/cfg/..."
 cp "$REPO_DIR/cfg/"*.cfg "$CSGO_DIR/cfg/"
 
 # Deploy get5 match configs
-info "Deploying get5 match configs to $CSGO_DIR/cfg/get5/..."
-mkdir -p "$CSGO_DIR/cfg/get5"
-cp "$REPO_DIR/get5/"*.json "$CSGO_DIR/cfg/get5/"
+# MatchZy reads from <csgo>/get5/ (not <csgo>/cfg/get5/), matching the path
+# passed to `matchzy_loadmatch get5/<file>.json`.
+info "Deploying get5 match configs to $CSGO_DIR/get5/..."
+mkdir -p "$CSGO_DIR/get5"
+cp "$REPO_DIR/get5/"*.json "$CSGO_DIR/get5/"
 
 # Deploy get5 plugin config
 info "Deploying get5 plugin config..."
@@ -68,6 +70,47 @@ fi
 mkdir -p "$CSGO_DIR/demos"
 mkdir -p "$CSGO_DIR/logs"
 mkdir -p "$CSGO_DIR/addons/sourcemod/get5/backup"
+
+# Deploy admins from config.json → MatchZy + CounterStrikeSharp
+# config.json `admins` is the source of truth; runtime admin files are regenerated.
+CONFIG_JSON="$REPO_DIR/config.json"
+if [[ -f "$CONFIG_JSON" ]]; then
+    if ! command -v jq &>/dev/null; then
+        warn "jq not installed — cannot deploy admins from config.json. Install jq to enable."
+    else
+        VALID_COUNT=$(jq '[.admins[] | select(.steamId // "" | test("^7656119[89][0-9]{9}$"))] | length' "$CONFIG_JSON")
+        if [[ "$VALID_COUNT" -eq 0 ]]; then
+            warn "No valid SteamID64 entries in config.json admins — skipping admin deployment."
+        else
+            info "Deploying $VALID_COUNT admin(s) from config.json..."
+            mkdir -p "$CSGO_DIR/cfg/MatchZy"
+            mkdir -p "$CSGO_DIR/addons/counterstrikesharp/configs"
+
+            # MatchZy admins.json: { "<steamid64>": "<css-flag>" }
+            jq '[.admins[] | select(.steamId // "" | test("^7656119[89][0-9]{9}$"))]
+                | map({ (.steamId): (if (.flags // "" | test("z")) then "@css/root" else "@css/generic" end) })
+                | add' "$CONFIG_JSON" > "$CSGO_DIR/cfg/MatchZy/admins.json"
+
+            # CounterStrikeSharp admins.json: { "<name>": { identity, immunity, flags } }
+            jq '[.admins[] | select(.steamId // "" | test("^7656119[89][0-9]{9}$"))]
+                | to_entries
+                | map({
+                    ((.value.comment // ("Admin" + ((.key + 1) | tostring))) + " [" + .value.steamId + "]"): {
+                        identity: .value.steamId,
+                        immunity: (.value.immunity // 0),
+                        flags: [ if (.value.flags // "" | test("z")) then "@css/root" else "@css/generic" end ]
+                    }
+                })
+                | add' "$CONFIG_JSON" > "$CSGO_DIR/addons/counterstrikesharp/configs/admins.json"
+
+            # MatchZy whitelist.cfg: one SteamID per line
+            jq -r '.admins[] | select(.steamId // "" | test("^7656119[89][0-9]{9}$")) | .steamId' \
+                "$CONFIG_JSON" > "$CSGO_DIR/cfg/MatchZy/whitelist.cfg"
+        fi
+    fi
+else
+    warn "config.json not found at $CONFIG_JSON — skipping admin deployment."
+fi
 
 echo ""
 info "Config deployment complete!"

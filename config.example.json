@@ -51,8 +51,8 @@
   "install": {
     "steamcmdDir": "",
     "metamodVersion": "2.0",
-    "metamodBuild": "1390",
-    "counterStrikeSharpVersion": "1.0.364",
+    "metamodBuild": "1401",
+    "counterStrikeSharpVersion": "1.0.368",
     "matchzyVersion": "0.8.15"
   }
 }

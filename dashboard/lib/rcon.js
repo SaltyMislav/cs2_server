@@ -23,7 +23,9 @@ class RconClient {
   connect() {
     return new Promise((resolve, reject) => {
       this.socket = new net.Socket();
-      this.socket.setTimeout(5000);
+      // CS2 can be slow to accept the TCP connection while the map is still
+      // loading on a fresh start — give it room.
+      this.socket.setTimeout(15000);
 
       this.socket.on('connect', () => {
         this.connected = true;
@@ -127,10 +129,13 @@ class RconClient {
       const id = ++this.requestId;
       const packet = this._buildPacket(id, SERVERDATA_AUTH, this.password);
 
+      // CS2 frequently takes >5s to process the first auth. It also silently
+      // drops the connection on a bad password instead of replying with the
+      // standard id=-1 rejection — so "timeout" usually means wrong password.
       const timeout = setTimeout(() => {
         this.pendingRequests.delete(id);
-        reject(new Error('Auth timed out'));
-      }, 5000);
+        reject(new Error('Auth timed out after 15s — most likely the RCON password is wrong. Less commonly: server is still loading the map or was launched without -usercon.'));
+      }, 15000);
 
       this.pendingRequests.set(id, {
         resolve: () => {
