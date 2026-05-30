@@ -28,6 +28,8 @@ $ServerDir = if ($Config.server.dir) { $Config.server.dir } else { "$env:USERPRO
 # Plugin versions from config
 $MetamodVersion = if ($Config.install.metamodVersion) { $Config.install.metamodVersion } else { "2.0" }
 $MetamodBuild = if ($Config.install.metamodBuild) { $Config.install.metamodBuild } else { "1401" }
+
+# Metamod:Source download URL (from GitHub releases)
 $MetamodUrl = "https://github.com/alliedmodders/metamod-source/releases/download/$MetamodVersion.0.$MetamodBuild/mmsource-$MetamodVersion.0-git$MetamodBuild-windows.zip"
 
 $CssVersion = if ($Config.install.counterStrikeSharpVersion) { $Config.install.counterStrikeSharpVersion } else { "1.0.368" }

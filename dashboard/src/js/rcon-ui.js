@@ -2,7 +2,7 @@
 // RCON Console Page
 // =============================================================================
 
-registerPage('rcon', {
+registerPage("rcon", {
   _currentInstance: 1,
   _history: [],
   _historyIndex: -1,
@@ -64,6 +64,7 @@ registerPage('rcon', {
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_playout">playout</button>
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_prac">practice</button>
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_exitprac">exit practice</button>
+          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="get5_status">get5_status</button>
         </div>
         <h4 style="margin:8px 0 4px;color:var(--text-muted)">MatchZy - Admin</h4>
         <div class="btn-group" style="flex-wrap: wrap;">
@@ -90,54 +91,59 @@ registerPage('rcon', {
   },
 
   async init() {
-    const tabs = document.querySelectorAll('.tab');
-    tabs.forEach(tab => {
-      tab.addEventListener('click', () => {
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
+    const tabs = document.querySelectorAll(".tab");
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
         this._currentInstance = parseInt(tab.dataset.instance);
         this._restoreConsole();
         this.checkConnection();
       });
     });
 
-    document.getElementById('rcon-connect').onclick = () => this.connect();
-    document.getElementById('rcon-disconnect').onclick = () => this.disconnect();
-    document.getElementById('rcon-send').onclick = () => this.sendCommand();
+    document.getElementById("rcon-connect").onclick = () => this.connect();
+    document.getElementById("rcon-disconnect").onclick = () =>
+      this.disconnect();
+    document.getElementById("rcon-send").onclick = () => this.sendCommand();
 
-    const input = document.getElementById('rcon-input');
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.sendCommand();
-      if (e.key === 'ArrowUp') {
+    const input = document.getElementById("rcon-input");
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") this.sendCommand();
+      if (e.key === "ArrowUp") {
         e.preventDefault();
         if (this._historyIndex < this._history.length - 1) {
           this._historyIndex++;
           input.value = this._history[this._historyIndex];
         }
       }
-      if (e.key === 'ArrowDown') {
+      if (e.key === "ArrowDown") {
         e.preventDefault();
         if (this._historyIndex > 0) {
           this._historyIndex--;
           input.value = this._history[this._historyIndex];
         } else {
           this._historyIndex = -1;
-          input.value = '';
+          input.value = "";
         }
       }
     });
 
     // Commands that need an argument — populate input instead of sending
     const needsArg = new Set([
-      'css_restore', 'css_readyrequired', 'css_team1', 'css_team2', 'css_asay'
+      "css_restore",
+      "css_readyrequired",
+      "css_team1",
+      "css_team2",
+      "css_asay",
     ]);
 
-    document.querySelectorAll('.quick-cmd').forEach(btn => {
-      btn.addEventListener('click', () => {
+    document.querySelectorAll(".quick-cmd").forEach((btn) => {
+      btn.addEventListener("click", () => {
         const cmd = btn.dataset.cmd;
-        const input = document.getElementById('rcon-input');
+        const input = document.getElementById("rcon-input");
         if (needsArg.has(cmd)) {
-          input.value = cmd + ' ';
+          input.value = cmd + " ";
           input.focus();
         } else {
           input.value = cmd;
@@ -146,17 +152,17 @@ registerPage('rcon', {
       });
     });
 
-    this.addLine('Select a server tab and click Connect', 'system');
+    this.addLine("Select a server tab and click Connect", "system");
   },
 
   async connect() {
-    this.addLine(`Connecting to Server ${this._currentInstance}...`, 'system');
+    this.addLine(`Connecting to Server ${this._currentInstance}...`, "system");
     const result = await window.api.rcon.connect(this._currentInstance);
     if (result.success) {
-      this.addLine('Connected! RCON authenticated.', 'system');
+      this.addLine("Connected! RCON authenticated.", "system");
       this.setConnected(true);
     } else {
-      this.addLine(`Connection failed: ${result.error}`, 'error');
+      this.addLine(`Connection failed: ${result.error}`, "error");
       this.setConnected(false);
     }
   },
@@ -164,60 +170,63 @@ registerPage('rcon', {
   async disconnect() {
     await window.api.rcon.disconnect(this._currentInstance);
     this.clearConsole();
-    this.addLine('Disconnected.', 'system');
+    this.addLine("Disconnected.", "system");
     this.setConnected(false);
   },
 
   async sendCommand() {
-    const input = document.getElementById('rcon-input');
+    const input = document.getElementById("rcon-input");
     const cmd = input.value.trim();
     if (!cmd) return;
 
     this._history.unshift(cmd);
     this._historyIndex = -1;
-    input.value = '';
+    input.value = "";
 
-    this.addLine(`> ${cmd}`, 'cmd');
+    this.addLine(`> ${cmd}`, "cmd");
 
     const result = await window.api.rcon.exec(this._currentInstance, cmd);
     if (result.success) {
       if (result.response) {
-        this.addLine(result.response, 'response');
+        this.addLine(result.response, "response");
       }
     } else {
-      this.addLine(`Error: ${result.error}`, 'error');
+      this.addLine(`Error: ${result.error}`, "error");
     }
   },
 
   setConnected(connected) {
-    const dot = document.getElementById('rcon-status-dot');
-    const text = document.getElementById('rcon-status-text');
-    const input = document.getElementById('rcon-input');
-    const send = document.getElementById('rcon-send');
+    const dot = document.getElementById("rcon-status-dot");
+    const text = document.getElementById("rcon-status-text");
+    const input = document.getElementById("rcon-input");
+    const send = document.getElementById("rcon-send");
 
     if (connected) {
-      dot.classList.add('running');
+      dot.classList.add("running");
       text.textContent = `Connected (Server ${this._currentInstance})`;
-      text.style.color = 'var(--success)';
+      text.style.color = "var(--success)";
       input.disabled = false;
       send.disabled = false;
       input.focus();
     } else {
-      dot.classList.remove('running');
-      text.textContent = 'Disconnected';
-      text.style.color = 'var(--danger)';
+      dot.classList.remove("running");
+      text.textContent = "Disconnected";
+      text.style.color = "var(--danger)";
       input.disabled = true;
       send.disabled = true;
     }
   },
 
   async checkConnection() {
-    const result = await window.api.rcon.exec(this._currentInstance, 'echo test');
+    const result = await window.api.rcon.exec(
+      this._currentInstance,
+      "echo test",
+    );
     this.setConnected(result.success);
   },
 
   addLine(text, type) {
-    const output = document.getElementById('rcon-output');
+    const output = document.getElementById("rcon-output");
     if (!output) return;
 
     // Store the line for this instance
@@ -226,7 +235,7 @@ registerPage('rcon', {
     }
     this._consoleLines[this._currentInstance].push({ text, type });
 
-    const line = document.createElement('div');
+    const line = document.createElement("div");
     line.className = `line ${type}`;
     line.textContent = text;
     output.appendChild(line);
@@ -234,13 +243,13 @@ registerPage('rcon', {
   },
 
   _restoreConsole() {
-    const output = document.getElementById('rcon-output');
+    const output = document.getElementById("rcon-output");
     if (!output) return;
-    output.innerHTML = '';
+    output.innerHTML = "";
 
     const lines = this._consoleLines[this._currentInstance] || [];
     for (const { text, type } of lines) {
-      const line = document.createElement('div');
+      const line = document.createElement("div");
       line.className = `line ${type}`;
       line.textContent = text;
       output.appendChild(line);
@@ -249,8 +258,8 @@ registerPage('rcon', {
   },
 
   clearConsole() {
-    const output = document.getElementById('rcon-output');
-    if (output) output.innerHTML = '';
+    const output = document.getElementById("rcon-output");
+    if (output) output.innerHTML = "";
     this._consoleLines[this._currentInstance] = [];
-  }
+  },
 });
