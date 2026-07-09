@@ -113,14 +113,20 @@ class Installer extends EventEmitter {
     this.log('First install downloads ~35 GB — leave this running.', 'system');
 
     let sawSuccess = false;
-    const code = await this.runProcess(exe, [
-      '+force_install_dir', serverDir,
-      '+login', 'anonymous',
-      '+app_update', '730', 'validate',
-      '+quit'
-    ], (line) => {
-      if (/Success! App '730' fully installed/i.test(line)) sawSuccess = true;
-    });
+    const stopProgress = this._startCs2Progress(serverDir);
+    let code;
+    try {
+      code = await this.runProcess(exe, [
+        '+force_install_dir', serverDir,
+        '+login', 'anonymous',
+        '+app_update', '730', 'validate',
+        '+quit'
+      ], (line) => {
+        if (/Success! App '730' fully installed/i.test(line)) sawSuccess = true;
+      });
+    } finally {
+      stopProgress();
+    }
 
     this._checkCancel();
     const csgoDir = path.join(serverDir, 'game', 'csgo');
@@ -135,6 +141,38 @@ class Installer extends EventEmitter {
       this.log(`steamcmd exited with code ${code}, but the install directory looks valid — continuing.`, 'system');
     }
     this.log('CS2 Dedicated Server installed/updated.', 'success');
+  }
+
+  // steamcmd fully buffers stdout when it writes to a pipe, so its progress
+  // lines reach us in multi-minute bursts. Steam keeps the appmanifest on
+  // disk current though — poll it and emit synthetic progress lines.
+  _startCs2Progress(serverDir) {
+    const manifest = path.join(serverDir, 'steamapps', 'appmanifest_730.acf');
+    const readField = (text, name) => {
+      const m = text.match(new RegExp(`"${name}"\\s+"(\\d+)"`));
+      return m ? Number(m[1]) : 0;
+    };
+    const gb = (n) => (n / 1073741824).toFixed(1);
+    let last = '';
+    const timer = setInterval(() => {
+      let text;
+      try { text = fs.readFileSync(manifest, 'utf8'); } catch { return; }
+      const toDownload = readField(text, 'BytesToDownload');
+      const downloaded = readField(text, 'BytesDownloaded');
+      const toStage = readField(text, 'BytesToStage');
+      const staged = readField(text, 'BytesStaged');
+      let line = null;
+      if (toDownload > 0 && downloaded < toDownload) {
+        line = `Downloading CS2: ${Math.floor((downloaded / toDownload) * 100)}% (${gb(downloaded)} / ${gb(toDownload)} GB)`;
+      } else if (toStage > 0 && staged < toStage) {
+        line = `Verifying CS2 files: ${Math.floor((staged / toStage) * 100)}% (${gb(staged)} / ${gb(toStage)} GB)`;
+      }
+      if (line && line !== last) {
+        last = line;
+        this.log(line, 'proc');
+      }
+    }, 2000);
+    return () => clearInterval(timer);
   }
 
   async installPlugins({ serverDir, versions }) {
