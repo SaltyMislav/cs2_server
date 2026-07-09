@@ -46,7 +46,10 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run dist
+      # --publish never: the "publish" config in package.json exists for
+      # electron-updater's runtime metadata (app-update.yml); the release
+      # itself is published by the action-gh-release step below.
+      - run: npm run dist -- --publish never
         env:
           # No code-signing cert in CI — skip signtool discovery
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
