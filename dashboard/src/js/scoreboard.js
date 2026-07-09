@@ -242,7 +242,7 @@ registerPage('scoreboard', {
     const time = event.timestamp ? new Date(event.timestamp).toLocaleTimeString() : '--';
     return `
       <div class="event-item">
-        <span class="event-type">${type}</span>
+        <span class="event-type">${this._esc(type)}</span>
         <span class="event-time">${time}</span>
       </div>
     `;

@@ -275,6 +275,16 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     // Team library
     document.getElementById("new-team-btn").onclick = () =>
       this.openTeamEditor(null);
+    document
+      .getElementById("team-list-content")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-act]");
+        if (!btn) return;
+        const id = btn.closest("[data-team-id]")?.dataset.teamId;
+        if (!id) return;
+        if (btn.dataset.act === "edit") this.openTeamEditorById(id);
+        else if (btn.dataset.act === "delete") this.deleteTeamById(id);
+      });
     document.getElementById("team-editor-cancel").onclick = () =>
       document.getElementById("team-editor-card").classList.add("hidden");
     document.getElementById("team-edit-add-player").onclick = () =>
@@ -297,6 +307,24 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
       document.getElementById(`${prefix}-paste-apply`).onclick = () =>
         this.applyPastedRoster(prefix);
     }
+
+    // Match config table actions (delegated; filenames never go in onclick)
+    document
+      .getElementById("match-list-content")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-act]");
+        if (!btn) return;
+        const filename = btn.closest("[data-filename]")?.dataset.filename;
+        if (!filename) return;
+        const actions = {
+          load1: () => this.loadOnServer(1, filename),
+          load2: () => this.loadOnServer(2, filename),
+          edit: () => this.editConfig(filename),
+          copy: () => this.duplicateConfig(filename),
+          delete: () => this.deleteConfig(filename),
+        };
+        actions[btn.dataset.act]?.();
+      });
 
     // Connected-players roster fill
     document.getElementById("grab-players-1").onclick = () =>
@@ -404,18 +432,18 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
             .map(
               (c) => `
             <tr>
-              <td style="font-family:var(--font-mono);font-size:12px">${c.filename}</td>
-              <td>${c.matchid || "--"}</td>
-              <td>${c.wingman ? "Wingman" : `Bo${c.num_maps || "?"}`}</td>
-              <td>${c.team1 || "?"} vs ${c.team2 || "?"}</td>
+              <td style="font-family:var(--font-mono);font-size:12px">${this._esc(c.filename)}</td>
+              <td>${this._esc(c.matchid || "--")}</td>
+              <td>${c.wingman ? "Wingman" : `Bo${this._esc(c.num_maps || "?")}`}</td>
+              <td>${this._esc(c.team1 || "?")} vs ${this._esc(c.team2 || "?")}</td>
               <td class="text-muted" style="font-size:12px">${formatDate(c.modified)}</td>
               <td>
-                <div class="btn-group">
-                  <button class="btn btn-primary btn-sm" onclick="pages.matches.loadOnServer(1, '${c.filename}')">Load S1</button>
-                  <button class="btn btn-primary btn-sm" onclick="pages.matches.loadOnServer(2, '${c.filename}')">Load S2</button>
-                  <button class="btn btn-secondary btn-sm" onclick="pages.matches.editConfig('${c.filename}')">Edit</button>
-                  <button class="btn btn-secondary btn-sm" onclick="pages.matches.duplicateConfig('${c.filename}')" title="Open a copy in the match builder — same settings, saved as a new file">Copy</button>
-                  <button class="btn btn-danger btn-sm" onclick="pages.matches.deleteConfig('${c.filename}')">Del</button>
+                <div class="btn-group" data-filename="${this._esc(c.filename)}">
+                  <button class="btn btn-primary btn-sm" data-act="load1">Load S1</button>
+                  <button class="btn btn-primary btn-sm" data-act="load2">Load S2</button>
+                  <button class="btn btn-secondary btn-sm" data-act="edit">Edit</button>
+                  <button class="btn btn-secondary btn-sm" data-act="copy" title="Open a copy in the match builder — same settings, saved as a new file">Copy</button>
+                  <button class="btn btn-danger btn-sm" data-act="delete">Del</button>
                 </div>
               </td>
             </tr>
@@ -487,9 +515,9 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
               <td title="${this._esc(players.join(", "))}">${players.length}</td>
               <td>${this._esc(coach)}</td>
               <td>
-                <div class="btn-group">
-                  <button class="btn btn-secondary btn-sm" onclick="pages.matches.openTeamEditorById('${this._esc(t.id)}')">Edit</button>
-                  <button class="btn btn-danger btn-sm" onclick="pages.matches.deleteTeamById('${this._esc(t.id)}')">Del</button>
+                <div class="btn-group" data-team-id="${this._esc(t.id)}">
+                  <button class="btn btn-secondary btn-sm" data-act="edit">Edit</button>
+                  <button class="btn btn-danger btn-sm" data-act="delete">Del</button>
                 </div>
               </td>
             </tr>`;
@@ -888,7 +916,7 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
   },
 
   populateForm(data) {
-    const esc = (v) => String(v == null ? "" : v).replace(/"/g, "&quot;");
+    const esc = (v) => this._esc(v);
 
     document.getElementById("match-id").value =
       data.matchid != null ? String(data.matchid) : "";
@@ -948,7 +976,7 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
   },
 
   populateTeam(prefix, team) {
-    const esc = (v) => String(v == null ? "" : v).replace(/"/g, "&quot;");
+    const esc = (v) => this._esc(v);
     team = team || {};
 
     document.getElementById(`${prefix}-name`).value = team.name || "";

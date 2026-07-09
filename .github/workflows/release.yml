@@ -51,6 +51,8 @@ jobs:
           # No code-signing cert in CI — skip signtool discovery
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
+      # latest.yml is electron-updater's update manifest — without it on the
+      # release, installed dashboards can't discover new versions.
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -58,6 +60,7 @@ jobs:
           path: |
             dashboard/dist/*.exe
             dashboard/dist/*.blockmap
+            dashboard/dist/latest.yml
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -66,4 +69,5 @@ jobs:
           files: |
             dashboard/dist/*.exe
             dashboard/dist/*.blockmap
+            dashboard/dist/latest.yml
           generate_release_notes: true

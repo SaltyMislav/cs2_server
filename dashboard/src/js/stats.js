@@ -33,6 +33,10 @@ registerPage('stats', {
     document.getElementById('close-stats').onclick = () => {
       document.getElementById('stats-detail-card').classList.add('hidden');
     };
+    document.getElementById('stats-file-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filename]');
+      if (btn) this.viewStats(btn.dataset.filename);
+    });
     await this.loadFileList();
   },
 
@@ -51,10 +55,10 @@ registerPage('stats', {
         <tbody>
           ${files.map(f => `
             <tr>
-              <td style="font-family:var(--font-mono);font-size:12px">${f.filename}</td>
+              <td style="font-family:var(--font-mono);font-size:12px">${escapeHtml(f.filename)}</td>
               <td class="text-muted" style="font-size:12px">${formatDate(f.modified)}</td>
               <td class="text-muted" style="font-size:12px">${formatSize(f.size)}</td>
-              <td><button class="btn btn-primary btn-sm" onclick="pages.stats.viewStats('${f.filename}')">View</button></td>
+              <td><button class="btn btn-primary btn-sm" data-filename="${escapeHtml(f.filename)}">View</button></td>
             </tr>
           `).join('')}
         </tbody>
@@ -80,7 +84,7 @@ registerPage('stats', {
       content.innerHTML = this.renderTeamStats(data);
     } else {
       // Fallback: pretty-print the JSON
-      content.innerHTML = `<pre style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);white-space:pre-wrap">${JSON.stringify(data, null, 2)}</pre>`;
+      content.innerHTML = `<pre style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);white-space:pre-wrap">${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
     }
   },
 
@@ -97,7 +101,7 @@ registerPage('stats', {
         const adr = (damage / Math.max(rounds, 1)).toFixed(1);
         const kd = deaths > 0 ? (kills / deaths).toFixed(2) : kills.toFixed(2);
         return `<tr>
-          <td>${name}</td>
+          <td>${escapeHtml(name)}</td>
           <td>${kills}</td>
           <td>${deaths}</td>
           <td>${assists}</td>
@@ -107,7 +111,7 @@ registerPage('stats', {
       });
 
       return `
-        <h4 class="mb-8 mt-16">${teamName}</h4>
+        <h4 class="mb-8 mt-16">${escapeHtml(teamName)}</h4>
         <table class="table">
           <thead><tr><th>Player</th><th>K</th><th>D</th><th>A</th><th>ADR</th><th>K/D</th></tr></thead>
           <tbody>${rows.join('')}</tbody>
