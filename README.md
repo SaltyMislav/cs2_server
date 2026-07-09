@@ -1,5 +1,8 @@
 # CS2 Tournament Server
 
+[![Latest Release](https://img.shields.io/github/v/release/SaltyMislav/cs2_server)](https://github.com/SaltyMislav/cs2_server/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Professional Counter-Strike 2 dedicated server configuration for competitive tournaments. Features an **Electron admin dashboard**, **dual-server support** (run 2 matches simultaneously), and **Windows-first** setup with Linux support. Uses [MatchZy](https://github.com/shobhit-pathak/MatchZy) (get5 for CS2) for match management with ESL/BLAST/PGL standard settings.
 
 ## Features
@@ -30,7 +33,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 
 ## Quick Start (Windows — installer)
 
-Grab `CS2 Tournament Dashboard Setup <version>.exe` (or the portable exe) from the releases page and run it — no git, Node.js, or npm needed. The dashboard's Setup page then installs SteamCMD, the CS2 server, and all plugins for you, and the setup wizard walks through passwords, ports, and admins.
+Grab `CS2 Tournament Dashboard Setup <version>.exe` (or the portable exe) from the [releases page](https://github.com/SaltyMislav/cs2_server/releases/latest) and run it — no git, Node.js, or npm needed. The dashboard's Setup page then installs SteamCMD, the CS2 server, and all plugins for you, and the setup wizard walks through passwords, ports, and admins. Installed builds check for updates automatically on launch and offer a one-click restart to update.
 
 > The build is unsigned, so Windows SmartScreen may warn on first launch — click **More info → Run anyway**. Your settings live in `%APPDATA%\cs2-tournament-dashboard\` (`config.json`, match configs, teams).
 
@@ -38,8 +41,8 @@ Grab `CS2 Tournament Dashboard Setup <version>.exe` (or the portable exe) from t
 
 ```powershell
 # 1. Clone the repo
-git clone <your-repo-url> cs2-tournament
-cd cs2-tournament
+git clone https://github.com/SaltyMislav/cs2_server.git
+cd cs2_server
 
 # 2. Create your config
 copy config.example.json config.json
@@ -76,15 +79,15 @@ Output lands in `dashboard/dist/`: an NSIS installer (`... Setup <version>.exe`)
 Releases are automated via GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)): bump `version` in `dashboard/package.json`, commit, then push a matching tag — the workflow builds both exes and publishes them as a GitHub Release.
 
 ```powershell
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.1.1
+git push origin v1.1.1
 ```
 
 ## Changelog
 
 ### v1.1.0
 
-- **Auto-update** — NSIS installs check GitHub Releases on launch, download new versions in the background, and offer a one-click "Restart to update". The portable exe and dev runs get a manual version check on the Setup page with a link to the releases page instead. *(Requires the repo/releases to be publicly visible.)*
+- **Auto-update** — NSIS installs check [GitHub Releases](https://github.com/SaltyMislav/cs2_server/releases) on launch, download new versions in the background, and offer a one-click "Restart to update". The portable exe and dev runs get a manual version check on the Setup page with a link to the releases page instead.
 - **Security: HTML-escaping in the dashboard** — filenames, team/player names, hostnames, and webhook payloads are now escaped everywhere the UI renders them; row actions no longer inline data into `onclick` handlers.
 - **Data & Backup (Settings page)** — "Open Data Folder" button for the `%APPDATA%` data dir, plus config export/import: bundle `config.json` + the team library into one file and import it on another machine.
 
@@ -96,7 +99,7 @@ git push origin v1.0.1
 
 ```bash
 # 1. Clone and configure
-git clone <your-repo-url> cs2-tournament && cd cs2-tournament
+git clone https://github.com/SaltyMislav/cs2_server.git && cd cs2_server
 cp config.example.json config.json
 # Edit config.json — set server directory, passwords, ports, admin Steam IDs
 
@@ -205,7 +208,8 @@ cs2_server/
 | **Logs** | Real-time server log viewer with auto-scroll |
 | **Demos** | Browse, manage, and delete recorded demo files |
 | **Webhooks** | Configure local receiver and external webhook forwarding |
-| **Settings** | Server paths, ports, hostnames, passwords, RCON |
+| **Setup** | Health checks with one-click fixes, CS2/plugin installer, update check |
+| **Settings** | Server paths, ports, hostnames, passwords, config export/import |
 
 ## Documentation
 
@@ -233,6 +237,10 @@ cs2_server/
 - 4+ CPU cores
 - 8GB+ RAM
 - SSD recommended
+
+## Contributing
+
+Issues and pull requests are welcome. If something doesn't work on your setup, [open an issue](https://github.com/SaltyMislav/cs2_server/issues) with your OS, dashboard version (shown on the Setup page), and the relevant log output.
 
 ## License
 

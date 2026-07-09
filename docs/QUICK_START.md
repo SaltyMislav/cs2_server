@@ -5,15 +5,25 @@ Get a CS2 tournament server running with the admin dashboard.
 ## Prerequisites
 
 - **Windows 10/11** (primary) or Linux (Ubuntu 22.04+)
-- **Node.js 18+** - [Download here](https://nodejs.org/) (required for the dashboard)
 - **50GB+ free disk space** (CS2 server is ~35GB)
 - **Ports open**: configured in `config.json` (UDP) for game and GOTV
+- **Node.js 18+** - [Download here](https://nodejs.org/) — only needed when running the dashboard from source; the installer/portable exe bundles everything
+
+## Fastest Path (Windows — installer)
+
+If you just want a working tournament server, you don't need this repo at all:
+
+1. Download `CS2 Tournament Dashboard Setup <version>.exe` (or the portable exe) from the [releases page](https://github.com/SaltyMislav/cs2_server/releases/latest) and run it. The build is unsigned, so SmartScreen may warn on first launch — click **More info → Run anyway**.
+2. On first launch the **Setup Wizard** creates your config (server directory, auto-generated RCON passwords, port checks, admin SteamID) and offers to install CS2 + all plugins with live progress.
+3. Your data (config, match configs, team library) lives in `%APPDATA%\cs2-tournament-dashboard\`. Installed builds auto-update from GitHub Releases; the portable exe has a manual update check on the **Setup** page.
+
+Then skip ahead to [Step 5: Start a Server](#step-5-start-a-server). The steps below are for running from source.
 
 ## Step 1: Clone the Repository
 
 ```bash
-git clone <your-repo-url> cs2-tournament
-cd cs2-tournament
+git clone https://github.com/SaltyMislav/cs2_server.git
+cd cs2_server
 ```
 
 ## Step 2: Create Your Config
@@ -166,6 +176,14 @@ Three roles are pre-configured in the template:
 - **Observer** (`g` flag, immunity 10) — change map only (camera operators)
 
 Fill in the `steamId` field for each role with the appropriate SteamID64.
+
+## Moving to Another Machine
+
+The **Settings** page has a **Data & Backup** section:
+
+- **Export Config** bundles `config.json` and your team library into a single file
+- **Import Config** loads that bundle on another machine (adjust `server.dir` and ports afterwards if the new machine differs)
+- **Open Data Folder** opens the data directory — `%APPDATA%\cs2-tournament-dashboard\` for installed builds, the repo folder for source runs
 
 ## Troubleshooting
 

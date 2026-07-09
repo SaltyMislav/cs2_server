@@ -81,6 +81,8 @@ The webhook receiver port is configured under `webhook.port` (TCP, localhost onl
 
 ### Windows Firewall
 
+> **Easiest:** the dashboard's **Setup** page includes a firewall health check with a one-click fix that adds the rules for your configured ports.
+
 If players can't connect, ensure CS2 is allowed through Windows Firewall. Use the ports from your `config.json`:
 
 ```powershell
