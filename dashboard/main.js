@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const paths = require('./lib/paths');
 const ConfigStore = require('./lib/config-store');
 const RconClient = require('./lib/rcon');
 const ServerManager = require('./lib/server-manager');
@@ -47,6 +48,7 @@ function findListeningHost(port) {
 }
 
 let mainWindow;
+paths.ensureSeeded(); // packaged builds: create userData config.json + get5/ on first run
 const config = new ConfigStore();
 const serverManager = new ServerManager(config);
 const rconClients = { 1: null, 2: null };
@@ -62,6 +64,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     title: 'CS2 Tournament Dashboard',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#0b0e14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -194,38 +197,34 @@ ipcMain.handle('rcon:disconnect', async (_, instance) => {
 // IPC Handlers - Match Management
 // =============================================================================
 ipcMain.handle('match:list', async () => {
-  const repoDir = path.join(__dirname, '..');
-  return MatchManager.listConfigs(repoDir);
+  return MatchManager.listConfigs(paths.dataDir());
 });
 
 ipcMain.handle('match:load', async (_, filename) => {
-  const repoDir = path.join(__dirname, '..');
-  return MatchManager.loadConfig(repoDir, filename);
+  return MatchManager.loadConfig(paths.dataDir(), filename);
 });
 
 ipcMain.handle('match:save', async (_, filename, data) => {
-  const repoDir = path.join(__dirname, '..');
-  return MatchManager.saveConfig(repoDir, filename, data);
+  return MatchManager.saveConfig(paths.dataDir(), filename, data);
 });
 
 ipcMain.handle('match:delete', async (_, filename) => {
-  const repoDir = path.join(__dirname, '..');
-  return MatchManager.deleteConfig(repoDir, filename);
+  return MatchManager.deleteConfig(paths.dataDir(), filename);
 });
 
 // =============================================================================
 // IPC Handlers - Team Library
 // =============================================================================
 ipcMain.handle('teams:list', () => {
-  return TeamManager.listTeams(path.join(__dirname, '..'));
+  return TeamManager.listTeams(paths.dataDir());
 });
 
 ipcMain.handle('teams:save', (_, team) => {
-  return TeamManager.saveTeam(path.join(__dirname, '..'), team);
+  return TeamManager.saveTeam(paths.dataDir(), team);
 });
 
 ipcMain.handle('teams:delete', (_, id) => {
-  return TeamManager.deleteTeam(path.join(__dirname, '..'), id);
+  return TeamManager.deleteTeam(paths.dataDir(), id);
 });
 
 // Auto-incrementing match ID counter
@@ -407,8 +406,7 @@ async function loadMatchOnInstance(instance, filename) {
     const serverDir = config.get('serverDir');
     if (!serverDir) return { success: false, error: 'Server directory not configured' };
 
-    const repoDir = path.join(__dirname, '..');
-    const srcFile = path.join(repoDir, 'get5', filename);
+    const srcFile = path.join(paths.dataDir(), 'get5', filename);
     if (!fs.existsSync(srcFile)) {
       return { success: false, error: `Config file not found: ${srcFile}` };
     }
@@ -698,7 +696,7 @@ ipcMain.handle('monitor:getUsage', async () => {
 // IPC Handlers - Health Checks
 // =============================================================================
 function healthParams() {
-  const repoDir = path.join(__dirname, '..');
+  const repoDir = paths.dataDir();
   let steamcmdDir = path.join(require('os').homedir(), 'steamcmd');
   try {
     const cfg = JSON.parse(fs.readFileSync(path.join(repoDir, 'config.json'), 'utf8'));
@@ -726,7 +724,7 @@ ipcMain.handle('health:run', async () => {
 ipcMain.handle('health:fix', async (_, id) => {
   const params = healthParams();
   if (id === 'gameinfo') return HealthCheck.fixGameinfo(params.serverDir);
-  if (id === 'config') return HealthCheck.fixConfig(params.repoDir);
+  if (id === 'config') return HealthCheck.fixConfig(params.repoDir, paths.assetsDir());
   if (id === 'firewall') {
     const cs2Exe = path.join(params.serverDir || '', 'game', 'bin', 'win64', 'cs2.exe');
     return HealthCheck.fixFirewall(cs2Exe);
@@ -760,7 +758,7 @@ ipcMain.handle('wizard:apply', async (_, data) => {
       config.set(key, value);
     }
     if (data.adminSteamId) {
-      ConfigStore.applyHeadAdmin(path.join(__dirname, '..'), data.adminSteamId, data.adminName);
+      ConfigStore.applyHeadAdmin(paths.dataDir(), data.adminSteamId, data.adminName);
     }
     return { success: true };
   } catch (err) {
@@ -778,7 +776,7 @@ installer.on('log', (entry) => {
 });
 
 function installerParams() {
-  const repoDir = path.join(__dirname, '..');
+  const repoDir = paths.dataDir();
   let install = {};
   try {
     install = JSON.parse(fs.readFileSync(path.join(repoDir, 'config.json'), 'utf8')).install || {};
@@ -821,7 +819,7 @@ ipcMain.handle('versions:check', async () => {
 
 ipcMain.handle('versions:apply', (_, versions) => {
   try {
-    ConfigStore.updateInstallVersions(path.join(__dirname, '..'), versions);
+    ConfigStore.updateInstallVersions(paths.dataDir(), versions);
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -847,6 +845,7 @@ ipcMain.handle('installer:cancel', () => {
 ipcMain.handle('installer:isRunning', () => installer.isRunning());
 
 // =============================================================================
-// IPC Handlers - Repo path helper
+// IPC Handlers - Data path helper
 // =============================================================================
-ipcMain.handle('app:getRepoDir', () => path.join(__dirname, '..'));
+// Where config.json / get5 configs live: repo root in dev, userData packaged.
+ipcMain.handle('app:getRepoDir', () => paths.dataDir());

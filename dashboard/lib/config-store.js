@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const paths = require('./paths');
 
 // Flat settings key -> location in config.json. Everything listed here lives
 // in the repo's config.json — the single source of truth shared with the
@@ -24,12 +25,16 @@ const SETTINGS = {
 
 class ConfigStore {
   /**
-   * @param {string} [baseDir] repo root containing config.json (default: repo)
+   * @param {string} [baseDir] directory containing config.json (default:
+   *                           repo root in dev, userData when packaged)
    * @param {object} [store] injectable store for tests; must implement
    *                         get/set/delete and expose `.store`
    */
   constructor(baseDir, store) {
-    this.baseDir = baseDir || path.join(__dirname, '..', '..');
+    this.baseDir = baseDir || paths.dataDir();
+    // config.example.json ships read-only with the app; when packaged it
+    // lives in resources/, not next to the writable config.json.
+    this.exampleDir = baseDir || paths.assetsDir();
     if (store) {
       this.store = store;
     } else {
@@ -78,7 +83,7 @@ class ConfigStore {
   // Skeleton for a fresh config.json: prefer config.example.json so the
   // admins/install sections come along; else a minimal structure.
   _skeleton() {
-    const example = path.join(this.baseDir, 'config.example.json');
+    const example = path.join(this.exampleDir, 'config.example.json');
     try {
       return JSON.parse(fs.readFileSync(example, 'utf8'));
     } catch {

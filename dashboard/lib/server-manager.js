@@ -1,9 +1,10 @@
 const { spawn, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const paths = require('./paths');
 
 function loadServerConfig() {
-  const configPath = path.join(__dirname, '..', '..', 'config.json');
+  const configPath = path.join(paths.dataDir(), 'config.json');
   try {
     return JSON.parse(fs.readFileSync(configPath, 'utf8'));
   } catch {
@@ -138,21 +139,18 @@ class ServerManager {
   }
 
   /**
-   * Deploy repo cfg/, addons/, and get5/ to the server's game/csgo/ directory.
+   * Deploy cfg/, addons/, and get5/ to the server's game/csgo/ directory.
    * Also generates admins_simple.ini from config.json admins list.
    */
   _deployConfigs(serverDir) {
-    const repoDir = path.join(__dirname, '..', '..');
     const csgoDir = path.join(serverDir, 'game', 'csgo');
 
-    // Deploy cfg/
-    this._copyDirRecursive(path.join(repoDir, 'cfg'), path.join(csgoDir, 'cfg'));
+    // Deploy cfg/ and addons/ — read-only defaults bundled with the app
+    this._copyDirRecursive(path.join(paths.assetsDir(), 'cfg'), path.join(csgoDir, 'cfg'));
+    this._copyDirRecursive(path.join(paths.assetsDir(), 'addons'), path.join(csgoDir, 'addons'));
 
-    // Deploy addons/ (sourcemod, metamod, plugins)
-    this._copyDirRecursive(path.join(repoDir, 'addons'), path.join(csgoDir, 'addons'));
-
-    // Deploy get5/ match configs
-    this._copyDirRecursive(path.join(repoDir, 'get5'), path.join(csgoDir, 'get5'));
+    // Deploy get5/ match configs — user data (matches, teams)
+    this._copyDirRecursive(path.join(paths.dataDir(), 'get5'), path.join(csgoDir, 'get5'));
 
     // Generate admins_simple.ini from config.json
     this._generateAdminsIni(csgoDir);

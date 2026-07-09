@@ -28,7 +28,13 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **System Monitoring** - CPU/memory usage per server instance
 - **Centralized Config** - All settings in a single `config.json` (gitignored)
 
-## Quick Start (Windows)
+## Quick Start (Windows — installer)
+
+Grab `CS2 Tournament Dashboard Setup <version>.exe` (or the portable exe) from the releases page and run it — no git, Node.js, or npm needed. The dashboard's Setup page then installs SteamCMD, the CS2 server, and all plugins for you, and the setup wizard walks through passwords, ports, and admins.
+
+> The build is unsigned, so Windows SmartScreen may warn on first launch — click **More info → Run anyway**. Your settings live in `%APPDATA%\cs2-tournament-dashboard\` (`config.json`, match configs, teams).
+
+## Quick Start (Windows — from source)
 
 ```powershell
 # 1. Clone the repo
@@ -54,6 +60,25 @@ npm start
 ```
 
 See [docs/QUICK_START.md](docs/QUICK_START.md) for detailed setup instructions.
+
+## Building a Release
+
+To produce the shareable Windows installer + portable exe yourself:
+
+```powershell
+cd dashboard
+npm install
+npm run dist     # or `npm run pack` for a quick unpackaged test build in dist/win-unpacked
+```
+
+Output lands in `dashboard/dist/`: an NSIS installer (`... Setup <version>.exe`) and a standalone portable exe. The build bundles `cfg/`, `addons/`, and `config.example.json` as read-only defaults; user data (config.json, get5 match configs, teams) is created in `%APPDATA%\cs2-tournament-dashboard\` on first launch.
+
+Releases are automated via GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)): bump `version` in `dashboard/package.json`, commit, then push a matching tag — the workflow builds both exes and publishes them as a GitHub Release.
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
 
 ## Quick Start (Linux)
 

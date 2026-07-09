@@ -235,11 +235,11 @@ class HealthCheck {
     }
   }
 
-  static fixConfig(repoDir) {
+  static fixConfig(repoDir, exampleDir = repoDir) {
     try {
       const cfgPath = path.join(repoDir, 'config.json');
       if (fs.existsSync(cfgPath)) return { success: false, error: 'config.json already exists' };
-      const example = path.join(repoDir, 'config.example.json');
+      const example = path.join(exampleDir, 'config.example.json');
       if (!fs.existsSync(example)) return { success: false, error: 'config.example.json not found' };
       fs.copyFileSync(example, cfgPath);
       return { success: true, detail: 'Created config.json from config.example.json — review it in Settings' };
