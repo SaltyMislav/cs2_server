@@ -6,7 +6,7 @@ Complete guide for running tournament matches with MatchZy. Covers both dashboar
 
 ### Method 1: Dashboard UI (Recommended)
 
-1. Open the dashboard (`cd dashboard && npm start`)
+1. Open the dashboard (launch the installed app, or `cd dashboard && npm start` from source)
 2. Go to **Matches** > **Create New** tab
 3. Fill in:
    - **Match ID** - Unique identifier (e.g., `playoffs_match1`)
@@ -17,7 +17,9 @@ Complete guide for running tournament matches with MatchZy. Covers both dashboar
    - **Team 2** - Same as above
 4. Click **Save Config** (saves to `get5/` directory)
 
-> **Note:** Match configs in `get5/` are gitignored. They are created via the dashboard or manually and exist only on your machine.
+> **Note:** Match configs in `get5/` are gitignored and exist only on your machine. For installed builds they live in `%APPDATA%\cs2-tournament-dashboard\get5\`; for source runs, in the repo's `get5/` folder.
+
+> **Tip:** Save both teams to the **Team Library** first (Matches page) — then building a match is just picking Team 1 and Team 2 from the library instead of re-entering SteamIDs each time.
 
 ### Method 2: Create Manually
 

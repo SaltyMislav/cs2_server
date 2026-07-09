@@ -118,6 +118,8 @@ rcon tv_clients         // List connected spectators
 
 ## Windows Firewall
 
+> **Easiest:** the dashboard's **Setup** page includes a firewall health check with a one-click fix that adds the rules for your configured ports.
+
 Ensure GOTV ports are open. Use the TV ports from your `config.json`:
 
 ```powershell
