@@ -172,4 +172,5 @@ These operations are only available through the Electron dashboard:
 | **Logs** | Real-time log viewer for either server |
 | **Demos** | Browse/delete demos, open folder in Explorer |
 | **Webhooks** | Start/stop local webhook receiver, configure external webhook |
-| **Settings** | View/edit settings from config.json, save overrides |
+| **Setup** | Environment health checks with one-click fixes, install/update CS2 + plugins, check for dashboard updates |
+| **Settings** | View/edit settings from config.json, export/import config + team library, open data folder |
