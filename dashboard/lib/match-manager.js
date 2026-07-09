@@ -5,7 +5,9 @@ class MatchManager {
   static listConfigs(repoDir) {
     const get5Dir = path.join(repoDir, 'get5');
     try {
-      const files = fs.readdirSync(get5Dir).filter(f => f.endsWith('.json'));
+      // teams.json / example_teams.json hold the team library, not match configs.
+      const teamFiles = new Set(['teams.json', 'example_teams.json']);
+      const files = fs.readdirSync(get5Dir).filter(f => f.endsWith('.json') && !teamFiles.has(f));
       return files.map(f => {
         const filepath = path.join(get5Dir, f);
         const stat = fs.statSync(filepath);

@@ -7,7 +7,7 @@ registerPage('settings', {
     return `
       <div class="page-header">
         <h2>Settings</h2>
-        <p>Configure server paths, ports, and RCON passwords</p>
+        <p>Server paths, ports, and passwords — saved directly to config.json, shared with the scripts</p>
       </div>
 
       <div class="card">
@@ -125,14 +125,22 @@ registerPage('settings', {
     };
 
     document.getElementById('save-settings').onclick = async () => {
+      let firstError = null;
       for (const f of fields) {
         const el = document.getElementById(`setting-${f}`);
         if (!el) continue;
         let val = el.value;
         if (el.type === 'number') val = parseInt(val) || 0;
-        await window.api.config.set(f, val);
+        const result = await window.api.config.set(f, val);
+        if (result && result.success === false && !firstError) {
+          firstError = result.error;
+        }
       }
-      showToast('Settings saved!', 'success');
+      if (firstError) {
+        showToast(`Save failed: ${firstError}`, 'danger');
+      } else {
+        showToast('Settings saved to config.json', 'success');
+      }
     };
 
     document.getElementById('reset-settings').onclick = async () => {

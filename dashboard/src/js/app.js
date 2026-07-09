@@ -55,6 +55,31 @@ async function navigateTo(pageName) {
   }
 }
 
+// Red dot on the Setup nav entry while any health check is failing
+function refreshHealthBadge(checks) {
+  const link = document.querySelector('.nav-link[data-page="setup"]');
+  if (!link) return;
+  link.classList.toggle('has-issues', checks.some(c => c.status === 'fail'));
+}
+
+async function checkHealthOnStartup() {
+  try {
+    const res = await window.api.health.run();
+    if (res.success) refreshHealthBadge(res.checks);
+  } catch { /* setup page can still run checks manually */ }
+}
+
+// Sidebar server status dots, visible from every page
+async function updateNavStatus() {
+  try {
+    const statuses = await window.api.server.statusAll();
+    for (const inst of [1, 2]) {
+      const dot = document.getElementById(`nav-dot-${inst}`);
+      if (dot) dot.classList.toggle('running', !!(statuses[inst] && statuses[inst].running));
+    }
+  } catch { /* main process busy; try again next tick */ }
+}
+
 // Setup navigation
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.nav-link').forEach(link => {
@@ -65,21 +90,93 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Start on servers page
-  navigateTo('servers');
+  const navStatus = document.getElementById('nav-status');
+  if (navStatus) {
+    navStatus.addEventListener('click', () => navigateTo('servers'));
+  }
+  updateNavStatus();
+  setInterval(updateNavStatus, 10000);
+  checkHealthOnStartup();
+
+  // First run (no server dir or RCON password yet): open the setup wizard.
+  // Otherwise start on the servers page.
+  (async () => {
+    try {
+      const s = await window.api.config.getAll();
+      if (!s.serverDir || !s.server1Rcon) {
+        navigateTo('wizard');
+        return;
+      }
+    } catch { /* fall through to normal start */ }
+    navigateTo('servers');
+  })();
 });
 
-// Helper: show toast notification
+// Helper: show toast notification. Toasts stack; errors persist until
+// clicked so a failure can't scroll away unseen.
 function showToast(message, type = 'info') {
-  const existing = document.querySelector('.toast');
-  if (existing) existing.remove();
+  let container = document.getElementById('toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-container';
+    document.body.appendChild(container);
+  }
 
   const toast = document.createElement('div');
-  toast.className = `toast alert alert-${type}`;
-  toast.style.cssText = 'position:fixed;top:16px;right:16px;z-index:9999;min-width:250px;animation:fadeIn .2s';
+  toast.className = `toast toast-${type}`;
   toast.textContent = message;
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 3000);
+  toast.onclick = () => toast.remove();
+  container.appendChild(toast);
+
+  if (type !== 'danger') {
+    setTimeout(() => {
+      toast.classList.add('toast-out');
+      setTimeout(() => toast.remove(), 220);
+    }, 3500);
+  }
+
+  while (container.children.length > 5) {
+    container.removeChild(container.firstChild);
+  }
+}
+
+// Helper: styled confirm dialog replacing native confirm().
+// Usage: if (!(await showConfirm('Delete this?', { danger: true }))) return;
+function showConfirm(message, opts = {}) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true">
+        <h3 class="modal-title"></h3>
+        <div class="modal-body"></div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" data-act="cancel">Cancel</button>
+          <button class="btn ${opts.danger ? 'btn-danger' : 'btn-primary'}" data-act="ok"></button>
+        </div>
+      </div>`;
+    overlay.querySelector('.modal-title').textContent = opts.title || 'Confirm';
+    overlay.querySelector('.modal-body').textContent = message;
+    overlay.querySelector('[data-act="ok"]').textContent = opts.confirmLabel || 'Confirm';
+
+    const done = (val) => {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') done(false);
+      if (e.key === 'Enter') done(true);
+    };
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) { done(false); return; }
+      const btn = e.target.closest('button[data-act]');
+      if (btn) done(btn.dataset.act === 'ok');
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-act="ok"]').focus();
+  });
 }
 
 // Helper: format date

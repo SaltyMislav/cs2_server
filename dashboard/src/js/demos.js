@@ -31,7 +31,7 @@ registerPage('demos', {
   },
 
   async init() {
-    const tabs = document.querySelectorAll('.tab');
+    const tabs = document.querySelectorAll('[data-page-name="demos"] .tab');
     tabs.forEach(tab => {
       tab.addEventListener('click', () => {
         tabs.forEach(t => t.classList.remove('active'));
@@ -70,6 +70,11 @@ registerPage('demos', {
   },
 
   async deleteDemo(filepath, filename) {
+    const proceed = await showConfirm(
+      `Delete ${filename}? The recording cannot be recovered.`,
+      { title: 'Delete demo', confirmLabel: 'Delete', danger: true }
+    );
+    if (!proceed) return;
     const result = await window.api.demos.delete(filepath);
     if (result.success) {
       showToast(`Deleted: ${filename}`, 'info');

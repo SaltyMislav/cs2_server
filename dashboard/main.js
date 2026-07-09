@@ -5,6 +5,11 @@ const ConfigStore = require('./lib/config-store');
 const RconClient = require('./lib/rcon');
 const ServerManager = require('./lib/server-manager');
 const MatchManager = require('./lib/match-manager');
+const TeamManager = require('./lib/team-manager');
+const HealthCheck = require('./lib/health-check');
+const Installer = require('./lib/installer');
+const VersionCheck = require('./lib/version-check');
+const os = require('os');
 const LogWatcher = require('./lib/log-watcher');
 const StatsReader = require('./lib/stats-reader');
 const DemoManager = require('./lib/demo-manager');
@@ -48,6 +53,7 @@ const rconClients = { 1: null, 2: null };
 const logWatchers = { 1: null, 2: null };
 const webhookServer = new WebhookServer();
 const systemMonitor = new SystemMonitor();
+const installer = new Installer();
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -56,7 +62,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     title: 'CS2 Tournament Dashboard',
-    backgroundColor: '#0f0f1a',
+    backgroundColor: '#0b0e14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -79,6 +85,7 @@ app.on('window-all-closed', () => {
   Object.values(logWatchers).forEach(w => w && w.stop());
   webhookServer.stop();
   systemMonitor.stop();
+  installer.cancel();
   app.quit();
 });
 
@@ -86,7 +93,15 @@ app.on('window-all-closed', () => {
 // IPC Handlers - Settings
 // =============================================================================
 ipcMain.handle('config:get', (_, key) => config.get(key));
-ipcMain.handle('config:set', (_, key, value) => config.set(key, value));
+ipcMain.handle('config:set', (_, key, value) => {
+  try {
+    config.set(key, value);
+    return { success: true };
+  } catch (err) {
+    // e.g. config.json is invalid JSON — surface instead of clobbering it
+    return { success: false, error: err.message };
+  }
+});
 ipcMain.handle('config:getAll', () => config.getAll());
 
 ipcMain.handle('dialog:selectFolder', async () => {
@@ -156,9 +171,10 @@ ipcMain.handle('rcon:connect', async (_, instance) => {
 
 ipcMain.handle('rcon:exec', async (_, instance, command) => {
   try {
-    if (!rconClients[instance] || !rconClients[instance].isConnected()) {
-      return { success: false, error: 'Not connected. Connect to RCON first.' };
-    }
+    // Auto-connect so the console works without a manual Connect step.
+    // ensureRconConnected is defined below (hoisted function declaration).
+    const conn = await ensureRconConnected(instance);
+    if (!conn.success) return { success: false, error: conn.error };
     const response = await rconClients[instance].exec(command);
     return { success: true, response };
   } catch (err) {
@@ -197,6 +213,21 @@ ipcMain.handle('match:delete', async (_, filename) => {
   return MatchManager.deleteConfig(repoDir, filename);
 });
 
+// =============================================================================
+// IPC Handlers - Team Library
+// =============================================================================
+ipcMain.handle('teams:list', () => {
+  return TeamManager.listTeams(path.join(__dirname, '..'));
+});
+
+ipcMain.handle('teams:save', (_, team) => {
+  return TeamManager.saveTeam(path.join(__dirname, '..'), team);
+});
+
+ipcMain.handle('teams:delete', (_, id) => {
+  return TeamManager.deleteTeam(path.join(__dirname, '..'), id);
+});
+
 // Auto-incrementing match ID counter
 let nextMatchId = Math.floor(Date.now() / 1000);
 
@@ -229,12 +260,25 @@ async function probeMatchZyStatus(instance) {
     const match = raw && raw.match(/\{[\s\S]*\}/);
     if (!match) return null;
     const data = JSON.parse(match[0]);
+    // Map scores are present in newer MatchZy builds (get5-compatible fields);
+    // read them defensively and return null when absent.
+    const mapScore = (team) => {
+      if (!team) return null;
+      if (team.current_map_score != null) return team.current_map_score;
+      if (team.score != null) return team.score;
+      return null;
+    };
+    const seriesScore = (team) => (team && team.series_score != null ? team.series_score : null);
     return {
       matchid: data.matchid != null ? data.matchid : null,
       phase: data.gamestate_string || (data.gamestate != null ? String(data.gamestate) : null),
       loadedConfigFile: data.loaded_config_file || null,
       team1: (data.team1 && data.team1.name) || null,
-      team2: (data.team2 && data.team2.name) || null
+      team2: (data.team2 && data.team2.name) || null,
+      team1Score: mapScore(data.team1),
+      team2Score: mapScore(data.team2),
+      team1Series: seriesScore(data.team1),
+      team2Series: seriesScore(data.team2)
     };
   } catch {
     return null;
@@ -269,6 +313,8 @@ ipcMain.handle('match:getLoadedAll', async () => {
 
     if (entry && live) {
       entry.phase = live.phase;
+      entry.team1Score = live.team1Score;
+      entry.team2Score = live.team2Score;
       // If matchid disagrees, surface it so the UI can flag drift.
       if (live.matchid != null && String(live.matchid) !== String(entry.matchid)) {
         entry.mismatch = true;
@@ -282,6 +328,8 @@ ipcMain.handle('match:getLoadedAll', async () => {
         team1: live.team1 || 'Team 1',
         team2: live.team2 || 'Team 2',
         phase: live.phase,
+        team1Score: live.team1Score,
+        team2Score: live.team2Score,
         numMaps: null,
         filename: '(loaded externally)',
         loadedAt: null
@@ -296,6 +344,45 @@ ipcMain.handle('match:getLoadedAll', async () => {
 ipcMain.handle('match:clearLoaded', async (_, instance) => {
   clearLoadedMatch(instance);
   return { success: true };
+});
+
+// Admin actions runnable from the server-card match panel. Whitelisted here
+// so the renderer can only trigger known MatchZy commands; auto-connects RCON
+// so the panel works without visiting the RCON page first.
+const ADMIN_COMMANDS = {
+  forceready: 'css_forceready',
+  start: 'css_start',
+  skipveto: 'css_skipveto',
+  knife: 'css_roundknife',
+  playout: 'css_playout',
+  pause: 'css_forcepause',
+  unpause: 'css_forceunpause',
+  prac: 'css_prac',
+  exitprac: 'css_exitprac'
+};
+
+ipcMain.handle('match:adminCommand', async (_, instance, action, arg) => {
+  try {
+    let command;
+    if (action === 'restore') {
+      const round = parseInt(arg, 10);
+      if (!Number.isFinite(round) || round < 0) {
+        return { success: false, error: 'Restore needs a round number' };
+      }
+      command = `css_restore ${round}`;
+    } else {
+      command = ADMIN_COMMANDS[action];
+      if (!command) return { success: false, error: `Unknown admin action: ${action}` };
+    }
+
+    const conn = await ensureRconConnected(instance);
+    if (!conn.success) return conn;
+
+    const response = await rconClients[instance].exec(command);
+    return { success: true, response, command };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 ipcMain.handle('match:endMatch', async (_, instance) => {
@@ -315,7 +402,7 @@ ipcMain.handle('match:endMatch', async (_, instance) => {
 // Full orchestrated load: connect RCON if needed → end any stale match →
 // rewrite the deployed file with a unique numeric matchid → matchzy_loadmatch
 // → poll get5_status until MatchZy confirms the load (or time out).
-ipcMain.handle('match:loadOnServer', async (_, instance, filename) => {
+async function loadMatchOnInstance(instance, filename) {
   try {
     const serverDir = config.get('serverDir');
     if (!serverDir) return { success: false, error: 'Server directory not configured' };
@@ -390,18 +477,115 @@ ipcMain.handle('match:loadOnServer', async (_, instance, filename) => {
   } catch (err) {
     return { success: false, error: err.message };
   }
+}
+
+ipcMain.handle('match:loadOnServer', async (_, instance, filename) => {
+  return loadMatchOnInstance(instance, filename);
+});
+
+// Start a stopped server, wait for RCON to come up (CS2 boot takes a while),
+// then run the normal orchestrated match load.
+ipcMain.handle('match:startServerAndLoad', async (_, instance, filename) => {
+  try {
+    const status = await serverManager.getStatus(instance);
+    if (!status.running) {
+      await serverManager.start(instance);
+      clearLoadedMatch(instance);
+    }
+
+    // Poll for RCON: up to 40 attempts x 3s (~2 minutes).
+    let connected = false;
+    for (let i = 0; i < 40; i++) {
+      const conn = await ensureRconConnected(instance);
+      if (conn.success) { connected = true; break; }
+      await new Promise(r => setTimeout(r, 3000));
+    }
+    if (!connected) {
+      return {
+        success: false,
+        error: `Server ${instance} started but RCON was not reachable within 2 minutes. Wait for it to finish booting, then load the match again.`
+      };
+    }
+
+    return loadMatchOnInstance(instance, filename);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
+// IPC Handlers - Roster helpers
+// =============================================================================
+// List human players connected to a server as { steamid64, name }.
+// Prefers CS2's `status_json`; falls back to parsing steam3 ids from `status`.
+ipcMain.handle('roster:getConnected', async (_, instance) => {
+  try {
+    const conn = await ensureRconConnected(instance);
+    if (!conn.success) return { success: false, error: conn.error };
+
+    const sid64Re = /^7656119\d{10}$/;
+
+    try {
+      const raw = await rconClients[instance].exec('status_json');
+      const jsonMatch = raw && raw.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        // steamid64 arrives as a JSON number > 2^53 — quote it before parsing
+        // or the low digits get rounded off.
+        const safe = jsonMatch[0].replace(/"(steamid64|xuid)"\s*:\s*(\d+)/g, '"$1":"$2"');
+        const data = JSON.parse(safe);
+        const clients = (data.server && data.server.clients) || data.clients || [];
+        if (Array.isArray(clients)) {
+          const players = clients
+            .filter(c => !c.bot)
+            .map(c => ({
+              steamid64: String(c.steamid64 || c.xuid || ''),
+              name: c.name || ''
+            }))
+            .filter(p => sid64Re.test(p.steamid64));
+          if (players.length > 0) return { success: true, players };
+        }
+      }
+    } catch { /* fall through to text `status` */ }
+
+    const raw = await rconClients[instance].exec('status');
+    const players = [];
+    for (const line of (raw || '').split('\n')) {
+      if (/\bBOT\b/.test(line)) continue;
+      const idMatch = line.match(/\[U:1:(\d+)\]/);
+      if (!idMatch) continue;
+      const nameMatch = line.match(/'([^']+)'/);
+      players.push({
+        // steam3 account id -> SteamID64 (needs BigInt: base is > 2^53)
+        steamid64: (76561197960265728n + BigInt(idMatch[1])).toString(),
+        name: nameMatch ? nameMatch[1] : ''
+      });
+    }
+    return { success: true, players };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 // =============================================================================
 // IPC Handlers - Scoreboard (RCON polling + webhook events)
 // =============================================================================
-ipcMain.handle('scoreboard:getStatus', async (_, instance) => {
+// One-shot snapshot for the scoreboard page: MatchZy state (get5_status),
+// the dashboard's stored loaded-match info, and the raw `status` output.
+// Auto-connects RCON so the page works without visiting the RCON console.
+ipcMain.handle('scoreboard:getMatch', async (_, instance) => {
   try {
-    if (!rconClients[instance] || !rconClients[instance].isConnected()) {
-      return { success: false, error: 'RCON not connected' };
-    }
-    const response = await rconClients[instance].exec('status');
-    return { success: true, response };
+    const conn = await ensureRconConnected(instance);
+    if (!conn.success) return { success: false, error: conn.error };
+
+    const live = await probeMatchZyStatus(instance);
+
+    let statusRaw = null;
+    try {
+      statusRaw = await rconClients[instance].exec('status');
+    } catch { /* keep null; MatchZy data may still be usable */ }
+
+    const stored = getLoadedMatches()[instance] || null;
+    return { success: true, live, stored, statusRaw };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -509,6 +693,158 @@ ipcMain.handle('monitor:getUsage', async () => {
   if (status2.running && status2.pid) pids.push({ instance: 2, pid: status2.pid });
   return systemMonitor.getUsage(pids);
 });
+
+// =============================================================================
+// IPC Handlers - Health Checks
+// =============================================================================
+function healthParams() {
+  const repoDir = path.join(__dirname, '..');
+  let steamcmdDir = path.join(require('os').homedir(), 'steamcmd');
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(repoDir, 'config.json'), 'utf8'));
+    if (cfg.install && cfg.install.steamcmdDir) steamcmdDir = cfg.install.steamcmdDir;
+  } catch { /* config check itself reports this */ }
+  return {
+    repoDir,
+    serverDir: config.get('serverDir'),
+    steamcmdDir,
+    instances: [
+      { instance: 1, port: config.get('server1Port') },
+      { instance: 2, port: config.get('server2Port') }
+    ]
+  };
+}
+
+ipcMain.handle('health:run', async () => {
+  try {
+    return { success: true, checks: HealthCheck.runAll(healthParams()) };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('health:fix', async (_, id) => {
+  const params = healthParams();
+  if (id === 'gameinfo') return HealthCheck.fixGameinfo(params.serverDir);
+  if (id === 'config') return HealthCheck.fixConfig(params.repoDir);
+  if (id === 'firewall') {
+    const cs2Exe = path.join(params.serverDir || '', 'game', 'bin', 'win64', 'cs2.exe');
+    return HealthCheck.fixFirewall(cs2Exe);
+  }
+  return { success: false, error: `No automated fix for check: ${id}` };
+});
+
+// =============================================================================
+// IPC Handlers - Setup Wizard
+// =============================================================================
+ipcMain.handle('wizard:checkServerDir', (_, dir) => {
+  try {
+    if (!dir) return { exists: false, hasCs2: false };
+    return {
+      exists: fs.existsSync(dir),
+      hasCs2: fs.existsSync(path.join(dir, 'game', 'bin', 'win64', 'cs2.exe'))
+    };
+  } catch {
+    return { exists: false, hasCs2: false };
+  }
+});
+
+ipcMain.handle('wizard:checkPort', (_, port) => HealthCheck.checkPort(port));
+
+// Write all wizard-collected settings in one go: flat settings through the
+// ConfigStore (config.json), plus the head-admin entry directly in the
+// admins array.
+ipcMain.handle('wizard:apply', async (_, data) => {
+  try {
+    for (const [key, value] of Object.entries(data.settings || {})) {
+      config.set(key, value);
+    }
+    if (data.adminSteamId) {
+      ConfigStore.applyHeadAdmin(path.join(__dirname, '..'), data.adminSteamId, data.adminName);
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
+// IPC Handlers - Installer
+// =============================================================================
+installer.on('log', (entry) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('installer:log', entry);
+  }
+});
+
+function installerParams() {
+  const repoDir = path.join(__dirname, '..');
+  let install = {};
+  try {
+    install = JSON.parse(fs.readFileSync(path.join(repoDir, 'config.json'), 'utf8')).install || {};
+  } catch { /* defaults below */ }
+  return {
+    repoDir,
+    steamcmdDir: install.steamcmdDir || path.join(os.homedir(), 'steamcmd'),
+    serverDir: config.get('serverDir') || path.join(os.homedir(), 'cs2-server'),
+    versions: {
+      metamodVersion: install.metamodVersion || '2.0',
+      metamodBuild: install.metamodBuild || '1401',
+      cssVersion: install.counterStrikeSharpVersion || '1.0.368',
+      matchzyVersion: install.matchzyVersion || '0.8.15'
+    }
+  };
+}
+
+// =============================================================================
+// IPC Handlers - Addon Version Checks
+// =============================================================================
+ipcMain.handle('versions:pinned', () => {
+  const v = installerParams().versions;
+  return {
+    metamodVersion: v.metamodVersion,
+    metamodBuild: v.metamodBuild,
+    cssVersion: v.cssVersion,
+    matchzyVersion: v.matchzyVersion
+  };
+});
+
+ipcMain.handle('versions:check', async () => {
+  try {
+    const v = installerParams().versions;
+    const results = await VersionCheck.checkAll(v);
+    return { success: true, results };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('versions:apply', (_, versions) => {
+  try {
+    ConfigStore.updateInstallVersions(path.join(__dirname, '..'), versions);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('installer:run', async (_, task) => {
+  const params = installerParams();
+  // If no server dir was configured, the install defines it — persist so the
+  // whole dashboard (and the scripts) pick it up.
+  if (!config.get('serverDir') && (task === 'full' || task === 'cs2')) {
+    try { config.set('serverDir', params.serverDir); } catch { /* surfaced by install log */ }
+  }
+  params.deploy = () => serverManager._deployConfigs(params.serverDir);
+  return installer.run(task, params);
+});
+
+ipcMain.handle('installer:cancel', () => {
+  installer.cancel();
+  return { success: true };
+});
+
+ipcMain.handle('installer:isRunning', () => installer.isRunning());
 
 // =============================================================================
 // IPC Handlers - Repo path helper

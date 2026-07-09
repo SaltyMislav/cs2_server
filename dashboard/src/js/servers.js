@@ -17,6 +17,7 @@ registerPage('servers', {
             <h3>Server 1</h3>
             <div class="btn-group">
               <button class="btn btn-success btn-sm" id="start-server1">Start</button>
+              <button class="btn btn-secondary btn-sm" id="restart-server1">Restart</button>
               <button class="btn btn-danger btn-sm" id="stop-server1">Stop</button>
             </div>
           </div>
@@ -41,6 +42,7 @@ registerPage('servers', {
             <h3>Server 2</h3>
             <div class="btn-group">
               <button class="btn btn-success btn-sm" id="start-server2">Start</button>
+              <button class="btn btn-secondary btn-sm" id="restart-server2">Restart</button>
               <button class="btn btn-danger btn-sm" id="stop-server2">Stop</button>
             </div>
           </div>
@@ -81,6 +83,8 @@ registerPage('servers', {
     document.getElementById('stop-server1').onclick = () => this.stopServer(1);
     document.getElementById('start-server2').onclick = () => this.startServer(2);
     document.getElementById('stop-server2').onclick = () => this.stopServer(2);
+    document.getElementById('restart-server1').onclick = () => this.restartServer(1);
+    document.getElementById('restart-server2').onclick = () => this.restartServer(2);
     document.getElementById('refresh-status').onclick = () => this.refreshAll();
     document.getElementById('start-both').onclick = async () => {
       await this.startServer(1);
@@ -124,6 +128,29 @@ registerPage('servers', {
     setTimeout(() => this.refreshAll(), 1000);
   },
 
+  async restartServer(instance) {
+    const proceed = await showConfirm(
+      `Restart Server ${instance}? Anyone connected will be dropped.`,
+      { title: 'Restart server', confirmLabel: 'Restart', danger: true }
+    );
+    if (!proceed) return;
+    showToast(`Restarting Server ${instance}…`, 'info');
+    const stopResult = await window.api.server.stop(instance);
+    if (!stopResult.success) {
+      showToast(`Stop failed: ${stopResult.error}`, 'danger');
+      return;
+    }
+    // Give the OS a moment to release the port before starting again
+    await new Promise(r => setTimeout(r, 2000));
+    const result = await window.api.server.start(instance);
+    if (result.success) {
+      showToast(`Server ${instance} restarted (PID: ${result.pid})`, 'success');
+    } else {
+      showToast(`Restart failed on start: ${result.error}`, 'danger');
+    }
+    this.refreshAll();
+  },
+
   async stopServer(instance) {
     const result = await window.api.server.stop(instance);
     if (result.success) {
@@ -136,6 +163,7 @@ registerPage('servers', {
 
   async refreshAll() {
     const statuses = await window.api.server.statusAll();
+    this._statuses = statuses;
     this.updateUI(1, statuses[1]);
     this.updateUI(2, statuses[2]);
 
@@ -160,16 +188,44 @@ registerPage('servers', {
   updateMatchUI(instance, info) {
     const el = document.getElementById(`server${instance}-match`);
     if (!el) return;
+
+    const running = !!(this._statuses && this._statuses[instance] && this._statuses[instance].running);
+
+    // Re-rendering wipes user input (restore round) and button focus, so skip
+    // when nothing visible changed. Score/phase changes still re-render.
+    const sig = JSON.stringify([
+      info && info.filename, info && info.matchid, info && info.phase,
+      info && info.team1Score, info && info.team2Score,
+      info && info.mismatch, running
+    ]);
+    if (this._matchSig && this._matchSig[instance] === sig) return;
+    this._matchSig = this._matchSig || {};
+    this._matchSig[instance] = sig;
+
+    // Preserve a half-typed restore round across re-renders
+    const restoreEl = document.getElementById(`restore-round-${instance}`);
+    const restoreVal = restoreEl ? restoreEl.value : '';
+
     if (!info) {
-      el.innerHTML = `<span>Match: <em>none loaded</em></span>`;
+      el.innerHTML = running
+        ? `<span>Match: <em>none loaded</em></span>
+           <div class="match-controls">
+             <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'prac')" title="css_prac — enable practice mode (grenades, infinite ammo, respawn)">Practice Mode</button>
+             <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'exitprac')" title="css_exitprac — leave practice mode">Exit Practice</button>
+           </div>`
+        : `<span>Match: <em>none loaded</em></span>`;
       return;
     }
+
     const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
       '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
     }[c]));
     const format = info.numMaps ? `Bo${esc(info.numMaps)}` : (info.external ? 'external' : '?');
     const when = info.loadedAt ? new Date(info.loadedAt).toLocaleTimeString() : '';
     const phase = info.phase ? `<span class="text-muted">[${esc(info.phase)}]</span>` : '';
+    const score = (info.team1Score != null && info.team2Score != null)
+      ? ` <strong class="text-accent">${esc(info.team1Score)}&nbsp;:&nbsp;${esc(info.team2Score)}</strong>`
+      : '';
     const mismatch = info.mismatch
       ? ` <span style="color:var(--warning,#f0ad4e)" title="Live matchid ${esc(info.liveMatchid)} differs from dashboard's ${esc(info.matchid)}">&#9888; drift</span>`
       : '';
@@ -178,13 +234,50 @@ registerPage('servers', {
       : `${esc(info.filename)} (matchid ${esc(info.matchid)}, loaded ${esc(when)})`;
     el.innerHTML = `
       <span title="${tooltip}">
-        Match: <strong>${esc(info.filename)}</strong> &mdash; ${esc(info.team1)} vs ${esc(info.team2)} (${format}) ${phase}${mismatch}
+        Match: <strong>${esc(info.filename)}</strong> &mdash; ${esc(info.team1)} vs ${esc(info.team2)}${score} (${format}) ${phase}${mismatch}
       </span>
-      <div class="btn-group">
-        <button class="btn btn-danger btn-sm" onclick="pages.servers.endMatch(${instance})" title="Send matchzy_endmatch to the server">End</button>
+      <div class="match-controls">
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'forceready')" title="css_forceready — mark all teams ready">Force Ready</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'start')" title="css_start — force start the match">Force Start</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'skipveto')" title="css_skipveto — skip the map veto">Skip Veto</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'knife')" title="css_roundknife — toggle knife round">Knife</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'playout')" title="css_playout — play all rounds, no clinch">Playout</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'pause')" title="css_forcepause — admin technical pause">Pause</button>
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'unpause')" title="css_forceunpause — lift the pause">Unpause</button>
+      </div>
+      <div class="match-controls">
+        <input type="number" class="form-input restore-input" id="restore-round-${instance}" placeholder="rnd #" min="0" title="Round number to restore">
+        <button class="btn btn-secondary btn-sm" onclick="pages.servers.adminCmd(${instance}, 'restore')" title="css_restore — restore the round backup">Restore Round</button>
+        <button class="btn btn-danger btn-sm" onclick="pages.servers.endMatch(${instance})" title="Send matchzy_endmatch to the server">End Match</button>
         <button class="btn btn-secondary btn-sm" onclick="pages.servers.clearMatch(${instance})" title="Clear the dashboard marker only">Clear</button>
       </div>
     `;
+
+    const newRestoreEl = document.getElementById(`restore-round-${instance}`);
+    if (newRestoreEl && restoreVal) newRestoreEl.value = restoreVal;
+  },
+
+  async adminCmd(instance, action) {
+    let arg;
+    if (action === 'restore') {
+      const input = document.getElementById(`restore-round-${instance}`);
+      arg = input ? input.value.trim() : '';
+      if (!arg) {
+        showToast('Enter a round number to restore', 'danger');
+        return;
+      }
+    }
+    const result = await window.api.match.adminCommand(instance, action, arg);
+    if (result.success) {
+      const detail = (result.response || '').trim().split('\n')[0];
+      showToast(`Server ${instance}: ${result.command}${detail ? ` — ${detail.slice(0, 120)}` : ''}`, 'success');
+      if (action === 'restore') {
+        const input = document.getElementById(`restore-round-${instance}`);
+        if (input) input.value = '';
+      }
+    } else {
+      showToast(`Failed: ${result.error}`, 'danger');
+    }
   },
 
   async clearMatch(instance) {
@@ -193,7 +286,11 @@ registerPage('servers', {
   },
 
   async endMatch(instance) {
-    if (!confirm(`End the current match on Server ${instance}? This sends matchzy_endmatch over RCON.`)) return;
+    const proceed = await showConfirm(
+      `End the current match on Server ${instance}? This sends matchzy_endmatch over RCON.`,
+      { title: 'End match', confirmLabel: 'End Match', danger: true }
+    );
+    if (!proceed) return;
     const result = await window.api.match.endMatch(instance);
     if (result.success) {
       showToast(`Match ended on Server ${instance}`, 'info');

@@ -6,6 +6,8 @@ registerPage("matches", {
   _configs: [],
   _editingFilename: null,
   _editingOriginal: null,
+  _teams: [],
+  _editingTeamId: null,
 
   render() {
     return `
@@ -17,6 +19,7 @@ registerPage("matches", {
       <div class="tabs">
         <button class="tab active" id="tab-list">Match Configs</button>
         <button class="tab" id="tab-create">Create New</button>
+        <button class="tab" id="tab-teams">Teams</button>
       </div>
 
       <div id="match-list-view">
@@ -32,8 +35,8 @@ registerPage("matches", {
 
           <div class="form-row">
             <div class="form-group">
-              <label>Match ID</label>
-              <input type="text" class="form-input" id="match-id" placeholder="bo3_playoffs_001">
+              <label>Match ID <span class="text-muted" style="font-size:11px">(optional — auto-generated from team names)</span></label>
+              <input type="text" class="form-input" id="match-id" placeholder="auto">
             </div>
             <div class="form-group">
               <label>Format <span id="match-format-hint" class="text-muted" style="font-size:11px"></span></label>
@@ -95,9 +98,38 @@ registerPage("matches", {
             </div>
           </div>
 
+          <!-- Connected players -->
+          <div class="card mt-16">
+            <div class="flex-between mb-8">
+              <h3>Fill Rosters from Server</h3>
+              <div class="btn-group">
+                <button class="btn btn-secondary btn-sm" id="grab-players-1">Fetch Server 1</button>
+                <button class="btn btn-secondary btn-sm" id="grab-players-2">Fetch Server 2</button>
+              </div>
+            </div>
+            <div id="connected-players-list" class="text-muted" style="font-size:12px">
+              Have players join the server, fetch them here, then assign each one to a team — no SteamID typing.
+            </div>
+          </div>
+
           <!-- Team 1 -->
           <div class="card mt-16" style="background:var(--bg-tertiary)">
-            <h3 class="mb-8">Team 1</h3>
+            <div class="flex-between mb-8">
+              <h3>Team 1</h3>
+              <div class="btn-group">
+                <select class="form-select team-picker" id="team1-picker" style="width:220px">
+                  <option value="">Apply saved team…</option>
+                </select>
+                <button class="btn btn-secondary btn-sm" id="team1-paste-toggle" title="Paste a whole roster as text">Paste Roster</button>
+                <button class="btn btn-secondary btn-sm" id="team1-save-lib" title="Save this team to the library for one-click reuse">Save to Library</button>
+              </div>
+            </div>
+            <div class="hidden mb-8" id="team1-paste-wrapper">
+              <textarea class="form-textarea" id="team1-paste" rows="5" placeholder="One player per line — SteamID64 (or profile URL) and name:
+76561198034202275 s1mple
+https://steamcommunity.com/profiles/76561198044045107 electronic"></textarea>
+              <button class="btn btn-primary btn-sm mt-8" id="team1-paste-apply">Apply Roster</button>
+            </div>
             <div class="form-row-3">
               <div class="form-group"><label>Team Name</label><input type="text" class="form-input" id="team1-name" placeholder="Team Alpha"></div>
               <div class="form-group"><label>Tag</label><input type="text" class="form-input" id="team1-tag" placeholder="ALPHA"></div>
@@ -120,7 +152,22 @@ registerPage("matches", {
 
           <!-- Team 2 -->
           <div class="card mt-16" style="background:var(--bg-tertiary)">
-            <h3 class="mb-8">Team 2</h3>
+            <div class="flex-between mb-8">
+              <h3>Team 2</h3>
+              <div class="btn-group">
+                <select class="form-select team-picker" id="team2-picker" style="width:220px">
+                  <option value="">Apply saved team…</option>
+                </select>
+                <button class="btn btn-secondary btn-sm" id="team2-paste-toggle" title="Paste a whole roster as text">Paste Roster</button>
+                <button class="btn btn-secondary btn-sm" id="team2-save-lib" title="Save this team to the library for one-click reuse">Save to Library</button>
+              </div>
+            </div>
+            <div class="hidden mb-8" id="team2-paste-wrapper">
+              <textarea class="form-textarea" id="team2-paste" rows="5" placeholder="One player per line — SteamID64 (or profile URL) and name:
+76561198000000011 player1
+https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
+              <button class="btn btn-primary btn-sm mt-8" id="team2-paste-apply">Apply Roster</button>
+            </div>
             <div class="form-row-3">
               <div class="form-group"><label>Team Name</label><input type="text" class="form-input" id="team2-name" placeholder="Team Bravo"></div>
               <div class="form-group"><label>Tag</label><input type="text" class="form-input" id="team2-tag" placeholder="BRAVO"></div>
@@ -148,24 +195,52 @@ registerPage("matches", {
           </div>
         </div>
       </div>
+
+      <div id="match-teams-view" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <h3>Team Library</h3>
+            <button class="btn btn-primary btn-sm" id="new-team-btn">＋ New Team</button>
+          </div>
+          <p class="text-muted mb-8" style="font-size:12px">
+            Saved teams can be applied to a match with one click from the Create New tab.
+          </p>
+          <div id="team-list-content">Loading...</div>
+        </div>
+
+        <div class="card hidden" id="team-editor-card">
+          <div class="card-header">
+            <h3 id="team-editor-title">New Team</h3>
+            <button class="btn btn-secondary btn-sm" id="team-editor-cancel">Cancel</button>
+          </div>
+          <div class="form-row-3">
+            <div class="form-group"><label>Team Name</label><input type="text" class="form-input" id="team-edit-name" placeholder="Team Alpha"></div>
+            <div class="form-group"><label>Tag</label><input type="text" class="form-input" id="team-edit-tag" placeholder="ALPHA"></div>
+            <div class="form-group"><label>Country</label><input type="text" class="form-input" id="team-edit-flag" placeholder="US" maxlength="2"></div>
+          </div>
+          <label class="mb-8" style="font-size:12px;color:var(--text-secondary)">Players (SteamID64 | Name)</label>
+          <div id="team-edit-players"></div>
+          <button class="btn btn-secondary btn-sm mt-8" id="team-edit-add-player">＋ Add Player</button>
+          <label class="mt-8 mb-8" style="display:block;font-size:12px;color:var(--text-secondary)">Coach (optional)</label>
+          <div class="player-row">
+            <input type="text" class="form-input" id="team-edit-coach-id" placeholder="76561198000000006">
+            <input type="text" class="form-input" id="team-edit-coach-name" placeholder="Coach">
+          </div>
+          <div class="btn-group mt-16">
+            <button class="btn btn-primary" id="team-edit-save">Save Team</button>
+          </div>
+        </div>
+      </div>
     `;
   },
 
   async init() {
-    document.getElementById("tab-list").onclick = () => {
-      document.getElementById("tab-list").classList.add("active");
-      document.getElementById("tab-create").classList.remove("active");
-      document.getElementById("match-list-view").classList.remove("hidden");
-      document.getElementById("match-create-view").classList.add("hidden");
-    };
-
+    document.getElementById("tab-list").onclick = () => this.showTab("list");
     document.getElementById("tab-create").onclick = () => {
-      document.getElementById("tab-create").classList.add("active");
-      document.getElementById("tab-list").classList.remove("active");
-      document.getElementById("match-create-view").classList.remove("hidden");
-      document.getElementById("match-list-view").classList.add("hidden");
+      this.showTab("create");
       if (this._editingFilename) this.resetForm();
     };
+    document.getElementById("tab-teams").onclick = () => this.showTab("teams");
 
     document.getElementById("save-match").onclick = () => this.saveMatch();
     document.getElementById("save-and-load-1").onclick = () =>
@@ -197,9 +272,79 @@ registerPage("matches", {
       .getElementById("match-format")
       .addEventListener("change", () => this.syncFormatHint());
 
+    // Team library
+    document.getElementById("new-team-btn").onclick = () =>
+      this.openTeamEditor(null);
+    document.getElementById("team-editor-cancel").onclick = () =>
+      document.getElementById("team-editor-card").classList.add("hidden");
+    document.getElementById("team-edit-add-player").onclick = () =>
+      this.addTeamEditRow();
+    document.getElementById("team-edit-save").onclick = () =>
+      this.saveTeamFromEditor();
+
+    for (const prefix of ["team1", "team2"]) {
+      document
+        .getElementById(`${prefix}-picker`)
+        .addEventListener("change", (e) =>
+          this.applySavedTeam(prefix, e.target.value),
+        );
+      document.getElementById(`${prefix}-save-lib`).onclick = () =>
+        this.saveTeamToLibrary(prefix);
+      document.getElementById(`${prefix}-paste-toggle`).onclick = () =>
+        document
+          .getElementById(`${prefix}-paste-wrapper`)
+          .classList.toggle("hidden");
+      document.getElementById(`${prefix}-paste-apply`).onclick = () =>
+        this.applyPastedRoster(prefix);
+    }
+
+    // Connected-players roster fill
+    document.getElementById("grab-players-1").onclick = () =>
+      this.grabPlayers(1);
+    document.getElementById("grab-players-2").onclick = () =>
+      this.grabPlayers(2);
+    document
+      .getElementById("connected-players-list")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-team]");
+        if (!btn) return;
+        this.assignPlayer(btn.dataset.team, btn.dataset.sid, btn.dataset.name, btn);
+      });
+
     this.syncFormatHint();
 
     await this.refreshList();
+    await this.refreshTeams();
+  },
+
+  showTab(name) {
+    const views = {
+      list: "match-list-view",
+      create: "match-create-view",
+      teams: "match-teams-view",
+    };
+    for (const [key, viewId] of Object.entries(views)) {
+      document
+        .getElementById(`tab-${key}`)
+        .classList.toggle("active", key === name);
+      document
+        .getElementById(viewId)
+        .classList.toggle("hidden", key !== name);
+    }
+  },
+
+  _esc(v) {
+    return String(v == null ? "" : v).replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
   },
 
   syncCoachVisibility() {
@@ -269,6 +414,7 @@ registerPage("matches", {
                   <button class="btn btn-primary btn-sm" onclick="pages.matches.loadOnServer(1, '${c.filename}')">Load S1</button>
                   <button class="btn btn-primary btn-sm" onclick="pages.matches.loadOnServer(2, '${c.filename}')">Load S2</button>
                   <button class="btn btn-secondary btn-sm" onclick="pages.matches.editConfig('${c.filename}')">Edit</button>
+                  <button class="btn btn-secondary btn-sm" onclick="pages.matches.duplicateConfig('${c.filename}')" title="Open a copy in the match builder — same settings, saved as a new file">Copy</button>
                   <button class="btn btn-danger btn-sm" onclick="pages.matches.deleteConfig('${c.filename}')">Del</button>
                 </div>
               </td>
@@ -281,9 +427,411 @@ registerPage("matches", {
     `;
   },
 
+  // ===========================================================================
+  // Team Library
+  // ===========================================================================
+  async refreshTeams() {
+    this._teams = await window.api.teams.list();
+    this.renderTeamList();
+    this.renderTeamPickers();
+  },
+
+  renderTeamPickers() {
+    for (const prefix of ["team1", "team2"]) {
+      const sel = document.getElementById(`${prefix}-picker`);
+      if (!sel) continue;
+      sel.innerHTML =
+        `<option value="">Apply saved team…</option>` +
+        this._teams
+          .map(
+            (t) =>
+              `<option value="${this._esc(t.id)}">${this._esc(t.name)}${t.tag ? ` [${this._esc(t.tag)}]` : ""}</option>`,
+          )
+          .join("");
+      sel.value = "";
+    }
+  },
+
+  renderTeamList() {
+    const container = document.getElementById("team-list-content");
+    if (!container) return;
+
+    if (this._teams.length === 0) {
+      container.innerHTML =
+        '<div class="empty-state"><p>No saved teams yet. Create one here, or fill in a team on the Create New tab and click "Save to Library".</p></div>';
+      return;
+    }
+
+    container.innerHTML = `
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Team</th>
+            <th>Tag</th>
+            <th>Flag</th>
+            <th>Players</th>
+            <th>Coach</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this._teams
+            .map((t) => {
+              const players = Object.values(t.players || {});
+              const coach = Object.values(t.coaches || {})[0] || "--";
+              return `
+            <tr>
+              <td>${this._esc(t.name)}</td>
+              <td>${this._esc(t.tag || "--")}</td>
+              <td>${this._esc(t.flag || "--")}</td>
+              <td title="${this._esc(players.join(", "))}">${players.length}</td>
+              <td>${this._esc(coach)}</td>
+              <td>
+                <div class="btn-group">
+                  <button class="btn btn-secondary btn-sm" onclick="pages.matches.openTeamEditorById('${this._esc(t.id)}')">Edit</button>
+                  <button class="btn btn-danger btn-sm" onclick="pages.matches.deleteTeamById('${this._esc(t.id)}')">Del</button>
+                </div>
+              </td>
+            </tr>`;
+            })
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  },
+
+  applySavedTeam(prefix, id) {
+    const sel = document.getElementById(`${prefix}-picker`);
+    if (sel) sel.value = "";
+    if (!id) return;
+    const team = this._teams.find((t) => t.id === id);
+    if (!team) return;
+
+    // Applying a team with a coach implies coaching is in play.
+    if (team.coaches && Object.keys(team.coaches).length > 0) {
+      const cpt = document.getElementById("match-coaches-per-team");
+      if ((parseInt(cpt.value, 10) || 0) === 0) {
+        cpt.value = "1";
+        this.syncCoachVisibility();
+      }
+    }
+
+    this.populateTeam(prefix, team);
+    showToast(
+      `Applied "${team.name}" to ${prefix === "team1" ? "Team 1" : "Team 2"}`,
+      "success",
+    );
+  },
+
+  // Read the current team card as a library entry (no placeholder defaults).
+  captureTeam(prefix) {
+    const name = document.getElementById(`${prefix}-name`).value.trim();
+    const tag = document.getElementById(`${prefix}-tag`).value.trim();
+    const flag = document
+      .getElementById(`${prefix}-flag`)
+      .value.trim()
+      .toUpperCase();
+
+    const players = {};
+    document
+      .querySelectorAll(`#${prefix}-players .player-row`)
+      .forEach((row) => {
+        const inputs = row.querySelectorAll("input");
+        const steamid = inputs[0].value.trim();
+        if (steamid) players[steamid] = inputs[1].value.trim();
+      });
+
+    const coachId = document.getElementById(`${prefix}-coach-id`).value.trim();
+    const coachName = document
+      .getElementById(`${prefix}-coach-name`)
+      .value.trim();
+    const coaches = coachId ? { [coachId]: coachName || "Coach" } : {};
+
+    return { name, tag, flag, players, coaches };
+  },
+
+  async saveTeamToLibrary(prefix) {
+    const team = this.captureTeam(prefix);
+    if (!team.name) {
+      showToast("Enter a team name first", "danger");
+      return;
+    }
+    if (Object.keys(team.players).length === 0) {
+      showToast("Add at least one player before saving to the library", "danger");
+      return;
+    }
+    const result = await window.api.teams.save(team);
+    if (result.success) {
+      showToast(`Team "${team.name}" saved to library`, "success");
+      await this.refreshTeams();
+    } else {
+      showToast(`Save failed: ${result.error}`, "danger");
+    }
+  },
+
+  openTeamEditorById(id) {
+    const team = this._teams.find((t) => t.id === id);
+    if (team) this.openTeamEditor(team);
+  },
+
+  async deleteTeamById(id) {
+    const team = this._teams.find((t) => t.id === id);
+    if (!team) return;
+    const proceed = await showConfirm(
+      `Delete team "${team.name}" from the library?`,
+      { title: "Delete team", confirmLabel: "Delete", danger: true },
+    );
+    if (!proceed) return;
+    const result = await window.api.teams.delete(id);
+    if (result.success) {
+      showToast(`Team "${team.name}" deleted`, "info");
+      if (this._editingTeamId === id) {
+        document.getElementById("team-editor-card").classList.add("hidden");
+        this._editingTeamId = null;
+      }
+      await this.refreshTeams();
+    } else {
+      showToast(`Failed: ${result.error}`, "danger");
+    }
+  },
+
+  openTeamEditor(team) {
+    this._editingTeamId = team ? team.id : null;
+    document.getElementById("team-editor-title").textContent = team
+      ? `Edit: ${team.name}`
+      : "New Team";
+    document.getElementById("team-edit-name").value = team?.name || "";
+    document.getElementById("team-edit-tag").value = team?.tag || "";
+    document.getElementById("team-edit-flag").value = team?.flag || "";
+
+    const entries = Object.entries(team?.players || {});
+    const rowCount = Math.max(5, entries.length);
+    let html = "";
+    for (let i = 0; i < rowCount; i++) {
+      const [sid, name] = entries[i] || ["", ""];
+      html +=
+        `<div class="player-row">` +
+        `<input type="text" class="form-input" value="${this._esc(sid)}" placeholder="76561198000000001">` +
+        `<input type="text" class="form-input" value="${this._esc(name)}" placeholder="Player${i + 1}">` +
+        `</div>`;
+    }
+    document.getElementById("team-edit-players").innerHTML = html;
+
+    const coachEntry = Object.entries(team?.coaches || {})[0] || ["", ""];
+    document.getElementById("team-edit-coach-id").value = coachEntry[0] || "";
+    document.getElementById("team-edit-coach-name").value = coachEntry[1] || "";
+
+    const card = document.getElementById("team-editor-card");
+    card.classList.remove("hidden");
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  },
+
+  addTeamEditRow() {
+    const div = document.getElementById("team-edit-players");
+    const row = document.createElement("div");
+    row.className = "player-row";
+    row.innerHTML =
+      `<input type="text" class="form-input" placeholder="76561198000000000">` +
+      `<input type="text" class="form-input" placeholder="Player">`;
+    div.appendChild(row);
+  },
+
+  async saveTeamFromEditor() {
+    const name = document.getElementById("team-edit-name").value.trim();
+    if (!name) {
+      showToast("Team name is required", "danger");
+      return;
+    }
+
+    const players = {};
+    document
+      .querySelectorAll("#team-edit-players .player-row")
+      .forEach((row) => {
+        const inputs = row.querySelectorAll("input");
+        const steamid = inputs[0].value.trim();
+        if (steamid) players[steamid] = inputs[1].value.trim();
+      });
+
+    const coachId = document.getElementById("team-edit-coach-id").value.trim();
+    const coachName = document
+      .getElementById("team-edit-coach-name")
+      .value.trim();
+
+    const team = {
+      name,
+      tag: document.getElementById("team-edit-tag").value.trim(),
+      flag: document
+        .getElementById("team-edit-flag")
+        .value.trim()
+        .toUpperCase(),
+      players,
+      coaches: coachId ? { [coachId]: coachName || "Coach" } : {},
+    };
+    if (this._editingTeamId) team.id = this._editingTeamId;
+
+    const result = await window.api.teams.save(team);
+    if (result.success) {
+      showToast(`Team "${name}" saved`, "success");
+      document.getElementById("team-editor-card").classList.add("hidden");
+      this._editingTeamId = null;
+      await this.refreshTeams();
+    } else {
+      showToast(`Save failed: ${result.error}`, "danger");
+    }
+  },
+
+  // ===========================================================================
+  // Roster helpers: grab connected players, paste rosters, duplicate configs
+  // ===========================================================================
+  async grabPlayers(instance) {
+    const list = document.getElementById("connected-players-list");
+    list.innerHTML = `<span class="text-muted">Fetching players from Server ${instance}…</span>`;
+    const result = await window.api.roster.getConnected(instance);
+    if (!result.success) {
+      list.innerHTML = `<span class="text-danger">Server ${instance} unreachable: ${this._esc(result.error)}</span>`;
+      return;
+    }
+    if (result.players.length === 0) {
+      list.innerHTML = `<span class="text-muted">No players connected to Server ${instance}. Have them join, then fetch again.</span>`;
+      return;
+    }
+    list.innerHTML = result.players
+      .map(
+        (p) => `
+      <div class="connected-player">
+        <span class="cp-name">${this._esc(p.name || "(unnamed)")}</span>
+        <span class="cp-id">${this._esc(p.steamid64)}</span>
+        <button class="btn btn-secondary btn-sm" data-team="team1" data-sid="${this._esc(p.steamid64)}" data-name="${this._esc(p.name)}">+ Team 1</button>
+        <button class="btn btn-secondary btn-sm" data-team="team2" data-sid="${this._esc(p.steamid64)}" data-name="${this._esc(p.name)}">+ Team 2</button>
+      </div>`,
+      )
+      .join("");
+  },
+
+  assignPlayer(prefix, steamid, name, btn) {
+    // Refuse duplicates across both rosters
+    for (const pf of ["team1", "team2"]) {
+      const rows = document.querySelectorAll(`#${pf}-players .player-row`);
+      for (const row of rows) {
+        if (row.querySelectorAll("input")[0].value.trim() === steamid) {
+          showToast(`${name || steamid} is already on ${pf === "team1" ? "Team 1" : "Team 2"}`, "danger");
+          return;
+        }
+      }
+    }
+
+    // Fill the first empty row; add one if the roster is full
+    const container = document.getElementById(`${prefix}-players`);
+    let target = null;
+    for (const row of container.querySelectorAll(".player-row")) {
+      if (!row.querySelectorAll("input")[0].value.trim()) {
+        target = row;
+        break;
+      }
+    }
+    if (!target) {
+      target = document.createElement("div");
+      target.className = "player-row";
+      target.innerHTML =
+        `<input type="text" class="form-input" placeholder="76561198000000000">` +
+        `<input type="text" class="form-input" placeholder="Player">`;
+      container.appendChild(target);
+    }
+    const inputs = target.querySelectorAll("input");
+    inputs[0].value = steamid;
+    inputs[1].value = name || "";
+
+    // Grey out the chip so it's visibly assigned
+    const chip = btn.closest(".connected-player");
+    if (chip) {
+      chip.classList.add("assigned");
+      chip.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    }
+    showToast(`${name || steamid} → ${prefix === "team1" ? "Team 1" : "Team 2"}`, "success");
+  },
+
+  // Parse pasted roster text: one player per line, a SteamID64 (bare or in a
+  // profile URL) plus everything else as the name.
+  parseRoster(text) {
+    const players = [];
+    for (const rawLine of String(text || "").split("\n")) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const idMatch = line.match(/7656119\d{10}/);
+      if (!idMatch) continue;
+      const name = line
+        .replace(/https?:\/\/\S+/g, "")
+        .replace(idMatch[0], "")
+        .replace(/[|,;\t]+/g, " ")
+        .trim();
+      players.push({ steamid64: idMatch[0], name });
+    }
+    return players;
+  },
+
+  applyPastedRoster(prefix) {
+    const text = document.getElementById(`${prefix}-paste`).value;
+    const players = this.parseRoster(text);
+    if (players.length === 0) {
+      showToast("No SteamID64s found — one player per line, e.g. \"76561198034202275 s1mple\"", "danger");
+      return;
+    }
+
+    const container = document.getElementById(`${prefix}-players`);
+    const rowCount = Math.max(5, players.length);
+    let html = "";
+    for (let i = 0; i < rowCount; i++) {
+      const p = players[i] || { steamid64: "", name: "" };
+      html +=
+        `<div class="player-row">` +
+        `<input type="text" class="form-input" value="${this._esc(p.steamid64)}" placeholder="76561198000000001">` +
+        `<input type="text" class="form-input" value="${this._esc(p.name)}" placeholder="Player${i + 1}">` +
+        `</div>`;
+    }
+    container.innerHTML = html;
+
+    document.getElementById(`${prefix}-paste`).value = "";
+    document.getElementById(`${prefix}-paste-wrapper`).classList.add("hidden");
+    showToast(`${players.length} player(s) applied to ${prefix === "team1" ? "Team 1" : "Team 2"}`, "success");
+  },
+
+  async duplicateConfig(filename) {
+    const result = await window.api.match.load(filename);
+    if (!result.success) {
+      showToast(`Failed to load: ${result.error}`, "danger");
+      return;
+    }
+    // Populate the builder as a NEW config: no editing state, blank match id
+    // (auto-generated on save, so same-teams copies get a _2 suffix).
+    this.resetForm();
+    this.showTab("create");
+    this.populateForm(result.data);
+    document.getElementById("match-id").value = "";
+    document.getElementById("match-form-title").textContent =
+      `New Match (copy of ${filename})`;
+    showToast(`Loaded a copy of ${filename} — adjust and save`, "info");
+  },
+
   async loadOnServer(instance, filename) {
-    showToast(`Loading ${filename} on Server ${instance}…`, "info");
-    const result = await window.api.match.loadOnServer(instance, filename);
+    const status = await window.api.server.status(instance);
+
+    let result;
+    if (!status.running) {
+      const proceed = await showConfirm(
+        `Server ${instance} is not running.\n\nStart it and load ${filename}? This can take a minute or two while the server boots.`,
+        { title: `Start Server ${instance}?`, confirmLabel: "Start & Load" },
+      );
+      if (!proceed) return;
+      showToast(
+        `Starting Server ${instance}, will load ${filename} once it's up…`,
+        "info",
+      );
+      result = await window.api.match.startServerAndLoad(instance, filename);
+    } else {
+      showToast(`Loading ${filename} on Server ${instance}…`, "info");
+      result = await window.api.match.loadOnServer(instance, filename);
+    }
+
     if (result.success) {
       showToast(
         result.message ||
@@ -329,10 +877,7 @@ registerPage("matches", {
     this._editingFilename = filename;
     this._editingOriginal = result.data;
 
-    document.getElementById("tab-create").classList.add("active");
-    document.getElementById("tab-list").classList.remove("active");
-    document.getElementById("match-create-view").classList.remove("hidden");
-    document.getElementById("match-list-view").classList.add("hidden");
+    this.showTab("create");
 
     document.getElementById("match-form-title").textContent =
       `Edit: ${filename}`;
@@ -565,14 +1110,33 @@ registerPage("matches", {
     return warnings;
   },
 
-  async saveMatch(loadOnInstance = null) {
-    const matchId = document.getElementById("match-id").value.trim();
-    if (!matchId) {
-      showToast("Match ID is required", "danger");
-      return;
-    }
+  // Default Match ID: "<team1>_vs_<team2>_<format>", made unique against
+  // existing config filenames. The numeric matchid MatchZy sees is assigned
+  // at load time anyway — this only names the file and the dashboard entry.
+  generateMatchId(fmt) {
+    const slug = (v) =>
+      String(v || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "")
+        .slice(0, 12);
+    const t1 = slug(document.getElementById("team1-name").value) || "team1";
+    const t2 = slug(document.getElementById("team2-name").value) || "team2";
+    const base = `${t1}_vs_${t2}_${fmt.label.toLowerCase()}`;
 
+    const existing = new Set(this._configs.map((c) => c.filename));
+    let candidate = base;
+    for (let i = 2; existing.has(`${candidate}.json`); i++) {
+      candidate = `${base}_${i}`;
+    }
+    return candidate;
+  },
+
+  async saveMatch(loadOnInstance = null) {
     const fmt = this.parseFormat(document.getElementById("match-format").value);
+
+    const matchId =
+      document.getElementById("match-id").value.trim() ||
+      this.generateMatchId(fmt);
     const sideType = document.getElementById("match-side-type").value;
     const vetoFirst =
       document.getElementById("match-veto-first").value === "team2"
@@ -614,8 +1178,9 @@ registerPage("matches", {
 
     const warnings = this.validateForm({ minReady, fmt });
     if (warnings.length > 0) {
-      const proceed = confirm(
-        `Warnings:\n\n- ${warnings.join("\n- ")}\n\nSave anyway?`,
+      const proceed = await showConfirm(
+        `- ${warnings.join("\n- ")}`,
+        { title: "Save with warnings?", confirmLabel: "Save anyway" },
       );
       if (!proceed) return;
     }

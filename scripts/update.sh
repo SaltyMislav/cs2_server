@@ -39,6 +39,24 @@ info "Updating CS2 Dedicated Server..."
 info "CS2 server updated."
 
 # =============================================================================
+# Re-add Metamod to gameinfo.gi
+# =============================================================================
+# CS2 updates overwrite gameinfo.gi; without the entry MatchZy silently
+# does not load.
+GAMEINFO="$SERVER_DIR/game/csgo/gameinfo.gi"
+if [[ -f "$GAMEINFO" ]]; then
+    if ! grep -q "metamod" "$GAMEINFO"; then
+        info "Re-adding Metamod to gameinfo.gi (the CS2 update removed it)..."
+        sed -i 's/\(SearchPaths\s*{\)/\1\n\t\t\tGame\tcsgo\/addons\/metamod/' "$GAMEINFO"
+        info "Metamod entry restored."
+    else
+        info "Metamod entry intact in gameinfo.gi."
+    fi
+else
+    warn "gameinfo.gi not found at $GAMEINFO — verify the server directory."
+fi
+
+# =============================================================================
 # Re-deploy Configs
 # =============================================================================
 info "Re-deploying tournament configs..."

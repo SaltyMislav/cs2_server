@@ -35,7 +35,7 @@ registerPage('logs', {
   },
 
   async init() {
-    const tabs = document.querySelectorAll('.tab');
+    const tabs = document.querySelectorAll('[data-page-name="logs"] .tab');
     tabs.forEach(tab => {
       tab.addEventListener('click', async () => {
         tabs.forEach(t => t.classList.remove('active'));
@@ -43,6 +43,7 @@ registerPage('logs', {
         await window.api.logs.stop(this._currentInstance);
         this._currentInstance = parseInt(tab.dataset.instance);
         this.clearOutput();
+        await this.startWatching(true);
       });
     });
 
@@ -59,18 +60,30 @@ registerPage('logs', {
         this.addLine(line);
       }
     });
+
+    // Watch automatically — the router only fires onShow for cached pages,
+    // so cover the first visit here.
+    await this.startWatching(true);
+  },
+
+  onShow() {
+    this.startWatching(true);
+  },
+
+  onHide() {
+    window.api.logs.stop(this._currentInstance);
   },
 
   destroy() {
     window.api.logs.stop(this._currentInstance);
   },
 
-  async startWatching() {
+  async startWatching(auto = false) {
     const result = await window.api.logs.start(this._currentInstance);
     if (result.success) {
-      showToast(`Watching logs for Server ${this._currentInstance}`, 'success');
+      if (!auto) showToast(`Watching logs for Server ${this._currentInstance}`, 'success');
     } else {
-      showToast(`Failed: ${result.error}`, 'danger');
+      showToast(`Log watching failed: ${result.error}`, 'danger');
     }
   },
 

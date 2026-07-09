@@ -28,7 +28,7 @@ registerPage("rcon", {
             <span class="status-text" id="rcon-status-text">Disconnected</span>
           </div>
           <div class="btn-group">
-            <button class="btn btn-primary btn-sm" id="rcon-connect">Connect</button>
+            <button class="btn btn-primary btn-sm" id="rcon-connect" title="Force a fresh RCON connection">Reconnect</button>
             <button class="btn btn-secondary btn-sm" id="rcon-disconnect">Disconnect</button>
           </div>
         </div>
@@ -36,8 +36,8 @@ registerPage("rcon", {
         <div class="rcon-console" id="rcon-output"></div>
 
         <div class="rcon-input-row">
-          <input type="text" class="form-input" id="rcon-input" placeholder="Enter RCON command..." disabled>
-          <button class="btn btn-primary" id="rcon-send" disabled>Send</button>
+          <input type="text" class="form-input" id="rcon-input" placeholder="Enter RCON command...">
+          <button class="btn btn-primary" id="rcon-send">Send</button>
         </div>
       </div>
 
@@ -91,7 +91,7 @@ registerPage("rcon", {
   },
 
   async init() {
-    const tabs = document.querySelectorAll(".tab");
+    const tabs = document.querySelectorAll('[data-page-name="rcon"] .tab');
     tabs.forEach((tab) => {
       tab.addEventListener("click", () => {
         tabs.forEach((t) => t.classList.remove("active"));
@@ -152,7 +152,8 @@ registerPage("rcon", {
       });
     });
 
-    this.addLine("Select a server tab and click Connect", "system");
+    // Commands auto-connect; just probe and show the current state.
+    await this.checkConnection();
   },
 
   async connect() {
@@ -160,17 +161,18 @@ registerPage("rcon", {
     const result = await window.api.rcon.connect(this._currentInstance);
     if (result.success) {
       this.addLine("Connected! RCON authenticated.", "system");
-      this.setConnected(true);
     } else {
       this.addLine(`Connection failed: ${result.error}`, "error");
-      this.setConnected(false);
     }
+    this._connState[this._currentInstance] = result.success;
+    this.setConnected(result.success);
   },
 
   async disconnect() {
     await window.api.rcon.disconnect(this._currentInstance);
     this.clearConsole();
-    this.addLine("Disconnected.", "system");
+    this.addLine("Disconnected. Sending a command reconnects automatically.", "system");
+    this._connState[this._currentInstance] = false;
     this.setConnected(false);
   },
 
@@ -193,36 +195,53 @@ registerPage("rcon", {
     } else {
       this.addLine(`Error: ${result.error}`, "error");
     }
+    // exec auto-connects, so the result reflects the connection state.
+    this._connState[this._currentInstance] = result.success;
+    this.setConnected(result.success);
   },
 
   setConnected(connected) {
     const dot = document.getElementById("rcon-status-dot");
     const text = document.getElementById("rcon-status-text");
-    const input = document.getElementById("rcon-input");
-    const send = document.getElementById("rcon-send");
 
+    // Input stays enabled either way — commands auto-connect, and failures
+    // are reported as console lines.
     if (connected) {
       dot.classList.add("running");
       text.textContent = `Connected (Server ${this._currentInstance})`;
       text.style.color = "var(--success)";
-      input.disabled = false;
-      send.disabled = false;
-      input.focus();
+      document.getElementById("rcon-input").focus();
     } else {
       dot.classList.remove("running");
       text.textContent = "Disconnected";
       text.style.color = "var(--danger)";
-      input.disabled = true;
-      send.disabled = true;
     }
   },
 
+  _connState: {},
+
   async checkConnection() {
-    const result = await window.api.rcon.exec(
-      this._currentInstance,
-      "echo test",
-    );
+    const instance = this._currentInstance;
+    const result = await window.api.rcon.exec(instance, "echo test");
+    if (instance !== this._currentInstance) return;
     this.setConnected(result.success);
+
+    // Log only on state changes so tab switches don't spam the console.
+    if (this._connState[instance] !== result.success) {
+      this._connState[instance] = result.success;
+      if (result.success) {
+        this.addLine(`Connected to Server ${instance}.`, "system");
+      } else {
+        this.addLine(
+          `Server ${instance} unreachable: ${result.error || "unknown error"}`,
+          "error",
+        );
+        this.addLine(
+          "Start the server on the Servers page — commands reconnect automatically.",
+          "system",
+        );
+      }
+    }
   },
 
   addLine(text, type) {

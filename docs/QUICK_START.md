@@ -18,6 +18,12 @@ cd cs2-tournament
 
 ## Step 2: Create Your Config
 
+> **Easiest path (Windows):** skip straight to Step 4 and launch the dashboard. On first
+> run it opens a **Setup Wizard** that creates `config.json` for you — server directory,
+> auto-generated RCON passwords, ports with availability checks, and your admin SteamID
+> (paste your profile URL) — then offers to install CS2 + plugins with live progress.
+> Steps 2 and 3 below are the manual alternative.
+
 ```bash
 # Windows
 copy config.example.json config.json
@@ -38,7 +44,15 @@ Edit `config.json` and fill in:
 
 ## Step 3: Install CS2 Server + Plugins
 
-### Windows (PowerShell as Administrator)
+### Windows — from the dashboard (recommended)
+
+Skip ahead to Step 4, launch the dashboard, open the **Setup** page, and click
+**Full Install**. Everything (SteamCMD, CS2, Metamod, CounterStrikeSharp, MatchZy,
+configs) installs with live progress in the dashboard — no admin PowerShell needed.
+The same page has **Install / Update CS2** for later game updates (it re-patches
+`gameinfo.gi` automatically).
+
+### Windows — command line
 ```powershell
 .\scripts\install.ps1
 ```
@@ -62,8 +76,9 @@ The Electron dashboard will open. On first launch:
 
 1. Go to **Settings** to verify your config was loaded correctly
 2. Adjust any settings as needed and click **Save Settings**
+3. Open the **Setup** page — it runs environment health checks (server path, Metamod entry in `gameinfo.gi`, plugins, ports, firewall) with one-click fixes for common problems
 
-> **Note:** The dashboard reads initial values from `config.json`. Settings saved in the dashboard are stored in the Electron config store and override `config.json` values.
+> **Note:** The dashboard reads and writes `config.json` directly — saving in Settings updates the file, so the dashboard, scripts, and server always agree.
 
 ## Step 5: Start a Server
 
@@ -153,6 +168,8 @@ Three roles are pre-configured in the template:
 Fill in the `steamId` field for each role with the appropriate SteamID64.
 
 ## Troubleshooting
+
+> **Start with the dashboard's Setup page** — it checks all of the below automatically and has one-click fixes for the common ones (missing `config.json`, Metamod entry stripped from `gameinfo.gi` by a CS2 update, firewall rule).
 
 **config.json not found**: Copy `config.example.json` to `config.json` and fill in your values.
 

@@ -5,6 +5,9 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 ## Features
 
 - **Admin Dashboard** - Electron desktop app to manage everything from a GUI
+- **Dashboard Installer** - Install/update CS2 + plugins from the Setup page with live progress
+- **Health Checks** - Environment validation with one-click fixes (gameinfo.gi repair, firewall rule)
+- **Team Library** - Save teams once, build matches with two clicks
 - **Dual Server Instances** - Run 2 independent servers from a single CS2 installation
 - **Match Formats** - Bo1, Bo3, Bo5, and Wingman (2v2)
 - **Knife Round** - Side selection with `!stay` / `!swap` voting

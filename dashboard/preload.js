@@ -33,14 +33,28 @@ contextBridge.exposeInMainWorld('api', {
     save: (filename, data) => ipcRenderer.invoke('match:save', filename, data),
     delete: (filename) => ipcRenderer.invoke('match:delete', filename),
     loadOnServer: (instance, filename) => ipcRenderer.invoke('match:loadOnServer', instance, filename),
+    startServerAndLoad: (instance, filename) => ipcRenderer.invoke('match:startServerAndLoad', instance, filename),
     getLoadedAll: () => ipcRenderer.invoke('match:getLoadedAll'),
     clearLoaded: (instance) => ipcRenderer.invoke('match:clearLoaded', instance),
-    endMatch: (instance) => ipcRenderer.invoke('match:endMatch', instance)
+    endMatch: (instance) => ipcRenderer.invoke('match:endMatch', instance),
+    adminCommand: (instance, action, arg) => ipcRenderer.invoke('match:adminCommand', instance, action, arg)
+  },
+
+  // Team Library
+  teams: {
+    list: () => ipcRenderer.invoke('teams:list'),
+    save: (team) => ipcRenderer.invoke('teams:save', team),
+    delete: (id) => ipcRenderer.invoke('teams:delete', id)
+  },
+
+  // Roster helpers
+  roster: {
+    getConnected: (instance) => ipcRenderer.invoke('roster:getConnected', instance)
   },
 
   // Scoreboard
   scoreboard: {
-    getStatus: (instance) => ipcRenderer.invoke('scoreboard:getStatus', instance)
+    getMatch: (instance) => ipcRenderer.invoke('scoreboard:getMatch', instance)
   },
 
   // Webhooks
@@ -74,6 +88,36 @@ contextBridge.exposeInMainWorld('api', {
     list: (instance) => ipcRenderer.invoke('demos:list', instance),
     delete: (filepath) => ipcRenderer.invoke('demos:delete', filepath),
     openFolder: (instance) => ipcRenderer.invoke('demos:openFolder', instance)
+  },
+
+  // Health checks
+  health: {
+    run: () => ipcRenderer.invoke('health:run'),
+    fix: (id) => ipcRenderer.invoke('health:fix', id)
+  },
+
+  // Setup Wizard
+  wizard: {
+    checkServerDir: (dir) => ipcRenderer.invoke('wizard:checkServerDir', dir),
+    checkPort: (port) => ipcRenderer.invoke('wizard:checkPort', port),
+    apply: (data) => ipcRenderer.invoke('wizard:apply', data)
+  },
+
+  // Addon versions
+  versions: {
+    pinned: () => ipcRenderer.invoke('versions:pinned'),
+    check: () => ipcRenderer.invoke('versions:check'),
+    apply: (versions) => ipcRenderer.invoke('versions:apply', versions)
+  },
+
+  // Installer
+  installer: {
+    run: (task) => ipcRenderer.invoke('installer:run', task),
+    cancel: () => ipcRenderer.invoke('installer:cancel'),
+    isRunning: () => ipcRenderer.invoke('installer:isRunning'),
+    onLog: (callback) => {
+      ipcRenderer.on('installer:log', (_, entry) => callback(entry));
+    }
   },
 
   // System Monitor
