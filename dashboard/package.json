@@ -15,7 +15,7 @@
     "express": "^4.18.2"
   },
   "devDependencies": {
-    "electron": "^42.3.0",
+    "electron": "^43.1.0",
     "electron-builder": "^26.15.3"
   },
   "author": "",
@@ -72,5 +72,8 @@
     "portable": {
       "artifactName": "CS2-Tournament-Dashboard-Portable-${version}.${ext}"
     }
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.0": true
   }
 }
