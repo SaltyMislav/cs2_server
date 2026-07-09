@@ -144,11 +144,11 @@ registerPage('webhooks', {
     container.innerHTML = events.slice(0, 100).map(e => {
       const type = e.event || e.type || 'unknown';
       const time = e.timestamp ? new Date(e.timestamp).toLocaleTimeString() : '--';
-      const details = JSON.stringify(e, null, 2);
+      const details = escapeHtml(JSON.stringify(e, null, 2));
       return `
         <div class="event-item">
           <div class="flex-between">
-            <span class="event-type">${type}</span>
+            <span class="event-type">${escapeHtml(type)}</span>
             <span class="event-time">${time}</span>
           </div>
           <details style="margin-top:4px">
@@ -176,7 +176,7 @@ registerPage('webhooks', {
     div.className = 'event-item';
     div.innerHTML = `
       <div class="flex-between">
-        <span class="event-type">${type}</span>
+        <span class="event-type">${escapeHtml(type)}</span>
         <span class="event-time">${time}</span>
       </div>
     `;

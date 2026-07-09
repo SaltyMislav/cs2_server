@@ -81,7 +81,41 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(createWindow);
+// =============================================================================
+// Auto-update. Only the NSIS-installed flavor can self-update; the portable
+// exe (PORTABLE_EXECUTABLE_DIR set) and dev runs fall back to the manual
+// version check in the update:check handler below.
+// =============================================================================
+const isPortableBuild = !!process.env.PORTABLE_EXECUTABLE_DIR;
+let autoUpdater = null;
+let updateState = { status: 'idle', version: null, error: null };
+
+function setUpdateState(state) {
+  updateState = state;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:event', { ...updateState, current: app.getVersion() });
+  }
+}
+
+if (app.isPackaged && !isPortableBuild) {
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-available', (info) => setUpdateState({ status: 'downloading', version: info.version }));
+    autoUpdater.on('update-not-available', () => setUpdateState({ status: 'up-to-date', version: app.getVersion() }));
+    autoUpdater.on('update-downloaded', (info) => setUpdateState({ status: 'downloaded', version: info.version }));
+    autoUpdater.on('error', (err) => setUpdateState({ status: 'error', error: err.message }));
+  } catch { /* module missing — manual check below still works */ }
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  // Check shortly after launch so a failed update check never delays startup.
+  if (autoUpdater) {
+    setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 3000);
+  }
+});
 app.on('window-all-closed', () => {
   // Cleanup
   Object.values(rconClients).forEach(c => c && c.disconnect());
@@ -849,3 +883,122 @@ ipcMain.handle('installer:isRunning', () => installer.isRunning());
 // =============================================================================
 // Where config.json / get5 configs live: repo root in dev, userData packaged.
 ipcMain.handle('app:getRepoDir', () => paths.dataDir());
+
+ipcMain.handle('app:openDataDir', () => {
+  const { shell } = require('electron');
+  shell.openPath(paths.dataDir());
+  return { success: true };
+});
+
+// =============================================================================
+// IPC Handlers - Config export / import
+// =============================================================================
+// One JSON bundle carrying config.json + the team library, so a tournament
+// admin can set up one machine and clone the setup onto another.
+ipcMain.handle('app:exportConfig', async () => {
+  try {
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export dashboard config',
+      defaultPath: 'cs2-dashboard-config.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return { success: false, canceled: true };
+
+    const bundle = {
+      _comment: 'CS2 Tournament Dashboard config export — import via Settings',
+      exportedAt: new Date().toISOString(),
+      dashboardVersion: app.getVersion(),
+      config: JSON.parse(fs.readFileSync(path.join(paths.dataDir(), 'config.json'), 'utf8')),
+      teams: TeamManager.readTeams(paths.dataDir())
+    };
+    fs.writeFileSync(result.filePath, JSON.stringify(bundle, null, 2) + '\n', 'utf8');
+    return { success: true, path: result.filePath };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('app:importConfig', async () => {
+  try {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import dashboard config',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+      properties: ['openFile']
+    });
+    if (result.canceled || !result.filePaths[0]) return { success: false, canceled: true };
+
+    const bundle = JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
+    if (!bundle || typeof bundle !== 'object' || (!bundle.config && !bundle.teams)) {
+      return { success: false, error: 'Not a dashboard config export (no "config" or "teams" section)' };
+    }
+    if (bundle.config && typeof bundle.config === 'object') {
+      fs.writeFileSync(
+        path.join(paths.dataDir(), 'config.json'),
+        JSON.stringify(bundle.config, null, 2) + '\n',
+        'utf8'
+      );
+    }
+    if (bundle.teams && typeof bundle.teams === 'object') {
+      TeamManager.writeTeams(paths.dataDir(), bundle.teams);
+    }
+    return { success: true, imported: { config: !!bundle.config, teams: !!bundle.teams } };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
+// IPC Handlers - Dashboard updates
+// =============================================================================
+ipcMain.handle('update:state', () => ({ ...updateState, current: app.getVersion() }));
+
+ipcMain.handle('update:check', async () => {
+  const current = app.getVersion();
+  // NSIS install: electron-updater checks AND downloads in the background.
+  if (autoUpdater) {
+    try {
+      const res = await autoUpdater.checkForUpdates();
+      const latest = res && res.updateInfo ? res.updateInfo.version : null;
+      return {
+        success: true,
+        mode: 'auto',
+        current,
+        latest,
+        updateAvailable: latest ? VersionCheck.compareVersions(latest, current) > 0 : false
+      };
+    } catch (err) {
+      return { success: false, mode: 'auto', current, error: err.message };
+    }
+  }
+  // Portable exe / dev run: compare against the latest release tag only.
+  const mode = app.isPackaged ? 'manual' : 'dev';
+  try {
+    const rel = await VersionCheck.latestDashboard();
+    return {
+      success: true,
+      mode,
+      current,
+      latest: rel.version,
+      url: rel.url,
+      updateAvailable: VersionCheck.compareVersions(rel.version, current) > 0
+    };
+  } catch (err) {
+    return { success: false, mode, current, error: err.message };
+  }
+});
+
+ipcMain.handle('update:install', () => {
+  if (autoUpdater && updateState.status === 'downloaded') {
+    autoUpdater.quitAndInstall();
+    return { success: true };
+  }
+  return { success: false, error: 'No downloaded update to install' };
+});
+
+ipcMain.handle('update:openReleasePage', () => {
+  const { shell } = require('electron');
+  shell.openExternal(VersionCheck.dashboardReleasesUrl());
+  return { success: true };
+});
+
+ipcMain.handle('app:getVersion', () => app.getVersion());

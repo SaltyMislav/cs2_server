@@ -93,6 +93,22 @@ registerPage('settings', {
         </div>
       </div>
 
+      <div class="card">
+        <div class="card-header">
+          <h3>Data & Backup</h3>
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
+          Config, match configs, and teams live in the data folder. Export bundles
+          config.json + the team library into one file; import it on another machine
+          to clone this setup.
+        </p>
+        <div class="btn-group">
+          <button class="btn btn-secondary" id="open-data-folder">Open Data Folder</button>
+          <button class="btn btn-secondary" id="export-config">Export Config</button>
+          <button class="btn btn-secondary" id="import-config">Import Config</button>
+        </div>
+      </div>
+
       <div class="btn-group mt-16">
         <button class="btn btn-primary" id="save-settings">Save Settings</button>
         <button class="btn btn-secondary" id="reset-settings">Reset to Defaults</button>
@@ -140,6 +156,34 @@ registerPage('settings', {
         showToast(`Save failed: ${firstError}`, 'danger');
       } else {
         showToast('Settings saved to config.json', 'success');
+      }
+    };
+
+    document.getElementById('open-data-folder').onclick = () => {
+      window.api.app.openDataDir();
+    };
+
+    document.getElementById('export-config').onclick = async () => {
+      const result = await window.api.app.exportConfig();
+      if (result.success) {
+        showToast(`Config exported to ${result.path}`, 'success');
+      } else if (!result.canceled) {
+        showToast(`Export failed: ${result.error}`, 'danger');
+      }
+    };
+
+    document.getElementById('import-config').onclick = async () => {
+      const proceed = await showConfirm(
+        'Importing replaces config.json (paths, ports, passwords, admins) and the team library on this machine. Continue?',
+        { title: 'Import config', confirmLabel: 'Import', danger: true }
+      );
+      if (!proceed) return;
+      const result = await window.api.app.importConfig();
+      if (result.success) {
+        showToast('Config imported — reloading…', 'success');
+        setTimeout(() => location.reload(), 800);
+      } else if (!result.canceled) {
+        showToast(`Import failed: ${result.error}`, 'danger');
       }
     };
 

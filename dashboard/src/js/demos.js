@@ -46,11 +46,19 @@ registerPage('demos', {
       window.api.demos.openFolder(this._currentInstance);
     };
 
+    document.getElementById('demos-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-idx]');
+      if (!btn) return;
+      const demo = this._demos[parseInt(btn.dataset.idx, 10)];
+      if (demo) this.deleteDemo(demo.path, demo.filename);
+    });
+
     await this.loadDemos();
   },
 
   async loadDemos() {
     const demos = await window.api.demos.list(this._currentInstance);
+    this._demos = demos;
     const container = document.getElementById('demos-list');
 
     if (demos.length === 0) {
@@ -58,13 +66,13 @@ registerPage('demos', {
       return;
     }
 
-    container.innerHTML = demos.map(d => `
+    container.innerHTML = demos.map((d, i) => `
       <div class="demo-item">
         <div class="demo-info">
-          <div class="demo-name">${d.filename}</div>
-          <div class="demo-meta">${d.sizeMB} MB | ${formatDate(d.modified)}</div>
+          <div class="demo-name">${escapeHtml(d.filename)}</div>
+          <div class="demo-meta">${escapeHtml(d.sizeMB)} MB | ${formatDate(d.modified)}</div>
         </div>
-        <button class="btn btn-danger btn-sm" onclick="pages.demos.deleteDemo('${d.path.replace(/\\/g, '\\\\')}', '${d.filename}')">Delete</button>
+        <button class="btn btn-danger btn-sm" data-idx="${i}">Delete</button>
       </div>
     `).join('');
   },

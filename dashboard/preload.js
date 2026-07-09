@@ -127,6 +127,21 @@ contextBridge.exposeInMainWorld('api', {
 
   // App
   app: {
-    getRepoDir: () => ipcRenderer.invoke('app:getRepoDir')
+    getRepoDir: () => ipcRenderer.invoke('app:getRepoDir'),
+    getVersion: () => ipcRenderer.invoke('app:getVersion'),
+    openDataDir: () => ipcRenderer.invoke('app:openDataDir'),
+    exportConfig: () => ipcRenderer.invoke('app:exportConfig'),
+    importConfig: () => ipcRenderer.invoke('app:importConfig')
+  },
+
+  // Dashboard updates
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    state: () => ipcRenderer.invoke('update:state'),
+    install: () => ipcRenderer.invoke('update:install'),
+    openReleasePage: () => ipcRenderer.invoke('update:openReleasePage'),
+    onEvent: (callback) => {
+      ipcRenderer.on('update:event', (_, state) => callback(state));
+    }
   }
 });

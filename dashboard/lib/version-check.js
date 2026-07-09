@@ -1,6 +1,9 @@
 const https = require('https');
 
 const UA = 'cs2-tournament-dashboard';
+// Where dashboard releases live — used for the "new dashboard version"
+// check and the manual-download link shown to portable-exe users.
+const DASHBOARD_REPO = 'SaltyMislav/cs2_server';
 // Metamod's GitHub releases/latest points at the old Source-1 (1.12) branch;
 // the canonical CS2 (2.0) dev-build pointer lives on mmsdrop.
 const MMSDROP_BASE = 'https://mms.alliedmods.net/mmsdrop/2.0/';
@@ -60,6 +63,18 @@ class VersionCheck {
     const version = String(rel.tag_name || '').replace(/^v/, '');
     if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error(`Unexpected CSS tag: "${rel.tag_name}"`);
     return { version };
+  }
+
+  static dashboardReleasesUrl() {
+    return `https://github.com/${DASHBOARD_REPO}/releases`;
+  }
+
+  // Latest dashboard release -> { version: '1.1.0', url }
+  static async latestDashboard() {
+    const rel = await this.fetchJson(`https://api.github.com/repos/${DASHBOARD_REPO}/releases/latest`);
+    const version = String(rel.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error(`Unexpected dashboard tag: "${rel.tag_name}"`);
+    return { version, url: rel.html_url || this.dashboardReleasesUrl() };
   }
 
   // -> { version: '0.8.15' }

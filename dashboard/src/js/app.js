@@ -98,6 +98,15 @@ document.addEventListener('DOMContentLoaded', () => {
   setInterval(updateNavStatus, 10000);
   checkHealthOnStartup();
 
+  // Auto-update (NSIS installs): the main process downloads new versions in
+  // the background and reports here; offer a one-click restart when ready.
+  window.api.update.onEvent((state) => {
+    if (state.status === 'downloaded') showUpdateReadyToast(state.version);
+  });
+  window.api.update.state().then((state) => {
+    if (state.status === 'downloaded') showUpdateReadyToast(state.version);
+  }).catch(() => {});
+
   // First run (no server dir or RCON password yet): open the setup wizard.
   // Otherwise start on the servers page.
   (async () => {
@@ -177,6 +186,43 @@ function showConfirm(message, opts = {}) {
     document.body.appendChild(overlay);
     overlay.querySelector('[data-act="ok"]').focus();
   });
+}
+
+// Persistent toast with a restart button, shown once an update is downloaded.
+function showUpdateReadyToast(version) {
+  if (document.getElementById('update-ready-toast')) return;
+  let container = document.getElementById('toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-container';
+    document.body.appendChild(container);
+  }
+  const toast = document.createElement('div');
+  toast.id = 'update-ready-toast';
+  toast.className = 'toast toast-success';
+  const msg = document.createElement('span');
+  msg.textContent = `Dashboard ${version} downloaded. `;
+  const btn = document.createElement('button');
+  btn.className = 'btn btn-primary btn-sm';
+  btn.style.marginLeft = '8px';
+  btn.textContent = 'Restart to update';
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    window.api.update.install();
+  };
+  toast.appendChild(msg);
+  toast.appendChild(btn);
+  toast.onclick = () => toast.remove(); // dismiss; installs on next quit anyway
+  container.appendChild(toast);
+}
+
+// Helper: escape a string for interpolation into HTML markup or attribute
+// values. Anything user-controlled (filenames, team/player names, hostnames,
+// server responses) must pass through this before landing in innerHTML.
+function escapeHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 }
 
 // Helper: format date

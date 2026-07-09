@@ -80,6 +80,18 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
+## Changelog
+
+### v1.1.0
+
+- **Auto-update** — NSIS installs check GitHub Releases on launch, download new versions in the background, and offer a one-click "Restart to update". The portable exe and dev runs get a manual version check on the Setup page with a link to the releases page instead. *(Requires the repo/releases to be publicly visible.)*
+- **Security: HTML-escaping in the dashboard** — filenames, team/player names, hostnames, and webhook payloads are now escaped everywhere the UI renders them; row actions no longer inline data into `onclick` handlers.
+- **Data & Backup (Settings page)** — "Open Data Folder" button for the `%APPDATA%` data dir, plus config export/import: bundle `config.json` + the team library into one file and import it on another machine.
+
+### v1.0.0
+
+- First packaged release: NSIS installer + portable exe, first-run setup wizard, in-app CS2/plugin installer, match & team management, live scoreboard, RCON console, log viewer, demo browser, webhooks.
+
 ## Quick Start (Linux)
 
 ```bash

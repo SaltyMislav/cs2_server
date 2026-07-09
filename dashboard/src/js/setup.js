@@ -57,6 +57,17 @@ registerPage('setup', {
       </div>
 
       <div class="card">
+        <div class="card-header">
+          <h3>Dashboard Version</h3>
+          <div class="btn-group">
+            <button class="btn btn-secondary btn-sm" id="check-dashboard-update">Check for Updates</button>
+            <button class="btn btn-primary btn-sm hidden" id="open-release-page">Download from GitHub</button>
+          </div>
+        </div>
+        <div id="dashboard-version-info"><div class="empty-state"><p>Loading…</p></div></div>
+      </div>
+
+      <div class="card">
         <div class="card-header"><h3>Notes</h3></div>
         <p style="font-size:13px;color:var(--text-secondary);line-height:1.6">
           <strong>CS2 updates overwrite gameinfo.gi</strong> — after every game update, re-run these
@@ -114,6 +125,11 @@ registerPage('setup', {
     document.getElementById('apply-updates').onclick = () => this.applyUpdates();
     this.renderPinnedVersions();
 
+    // Dashboard version check
+    document.getElementById('check-dashboard-update').onclick = () => this.checkDashboardUpdate();
+    document.getElementById('open-release-page').onclick = () => window.api.update.openReleasePage();
+    this.renderDashboardVersion();
+
     // Reflect an install already running (page was navigated away and back)
     if (await window.api.installer.isRunning()) {
       this.setInstalling(true);
@@ -161,6 +177,59 @@ registerPage('setup', {
       <div class="health-item"><div class="health-info"><div class="health-label">CounterStrikeSharp</div><div class="health-detail">pinned: ${this._esc(v.cssVersion)}</div></div></div>
       <div class="health-item"><div class="health-info"><div class="health-label">MatchZy</div><div class="health-detail">pinned: ${this._esc(v.matchzyVersion)}</div></div></div>
     `;
+  },
+
+  _setDashboardVersionInfo(status, label, detail) {
+    const el = document.getElementById('dashboard-version-info');
+    if (!el) return;
+    const icon = { ok: '&#10003;', warn: '&#9650;', fail: '&#10007;' };
+    el.innerHTML = `
+      <div class="health-item">
+        <span class="health-status ${this._esc(status)}">${icon[status] || '?'}</span>
+        <div class="health-info">
+          <div class="health-label">${this._esc(label)}</div>
+          <div class="health-detail">${this._esc(detail)}</div>
+        </div>
+      </div>`;
+  },
+
+  async renderDashboardVersion() {
+    const version = await window.api.app.getVersion();
+    this._setDashboardVersionInfo('ok', `CS2 Tournament Dashboard v${version}`,
+      'Click "Check for Updates" to compare against the latest GitHub release.');
+  },
+
+  async checkDashboardUpdate() {
+    const btn = document.getElementById('check-dashboard-update');
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    const res = await window.api.update.check();
+    btn.disabled = false;
+    btn.textContent = 'Check for Updates';
+
+    const releaseBtn = document.getElementById('open-release-page');
+    releaseBtn.classList.add('hidden');
+
+    if (!res.success) {
+      this._setDashboardVersionInfo('warn', `CS2 Tournament Dashboard v${res.current}`,
+        `Update check failed: ${res.error}`);
+      return;
+    }
+    if (!res.updateAvailable) {
+      this._setDashboardVersionInfo('ok', `CS2 Tournament Dashboard v${res.current}`, 'Up to date.');
+      showToast('Dashboard is up to date', 'success');
+      return;
+    }
+    if (res.mode === 'auto') {
+      this._setDashboardVersionInfo('warn', `v${res.latest} available (current: v${res.current})`,
+        'Downloading in the background — a "Restart to update" prompt appears when it\'s ready.');
+    } else {
+      this._setDashboardVersionInfo('warn', `v${res.latest} available (current: v${res.current})`,
+        res.mode === 'manual'
+          ? 'The portable exe cannot self-update — download the new version from the releases page.'
+          : 'Running from source — pull the latest changes instead.');
+      if (res.mode === 'manual') releaseBtn.classList.remove('hidden');
+    }
   },
 
   async checkUpdates() {
