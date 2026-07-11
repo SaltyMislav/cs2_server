@@ -149,27 +149,49 @@ rcon mp_unpause_match 1      // Force unpause
 rcon exec forceunpause       // Same as above, via config
 ```
 
-## Round Restore (Backup System)
+## Round Restore / Round Replay (Backup System)
 
-MatchZy creates automatic backups after every round.
+MatchZy saves a backup after **every round** of a live match to
+`game/csgo/MatchZyDataBackup/matchzy_{matchid}_{mapnumber}_round{NN}.json`.
+Each backup carries the full match state (teams, sides, scores, map, economy),
+so any past round — of the current match or an earlier one — can be replayed.
 
-### List Available Backups
+### Replay Any Past Round (Dashboard)
 
-**Dashboard:** RCON page > quick commands > **listbackups**
+Go to **Demos** page > **Round Replay** card. Backups are grouped by match;
+pick a round from the dropdown and click **Restore on S1** / **Restore on S2**.
+The server rewinds to the start of that round (changing map if needed) and
+pauses; both teams `!unpause` (or an admin force-unpauses) to resume.
+
+### Restore a Round of the Live Match
+
+**Dashboard:** Servers page > match panel > enter round number > **Restore Round**
 
 **RCON:**
 ```
-rcon get5_listbackups
+rcon css_restore 15
 ```
 
-### Restore a Round
+### Restore via RCON (any match)
 ```
-rcon get5_loadbackup get5_backup_bo3_001_map0_round15.cfg
+rcon matchzy_listbackups [matchid]
+rcon matchzy_loadbackup matchzy_1752192000_0_round15.json
 ```
-Both teams must `!ready` after a restore to resume.
 
 ### Using !stop (Player-Initiated Restore)
-If both teams agree by typing `!stop`, the previous round is restored. Useful for technical issues mid-round.
+If both teams agree by typing `!stop`, the current round is restored. Useful for technical issues mid-round. (Disabled by default — `matchzy_stop_command_available` in `cfg/MatchZy/config.cfg`.)
+
+## End-of-Round Damage Report
+
+MatchZy prints a Faceit-style damage report in chat at the end of every round
+of a live match (enabled via `matchzy_enable_damage_report` in
+`cfg/MatchZy/config.cfg`). Each player sees one line per enemy:
+
+```
+To: [87 / 3 hits] From: [45 / 2 hits] - PlayerName - (32 hp)
+```
+
+damage you dealt / your hits, damage taken / hits taken, and the enemy's remaining HP.
 
 ## Ending / Canceling a Match
 
@@ -199,13 +221,22 @@ rcon get5_addcoach <steamid64> team1 "CoachName"
 
 ## Demo Files
 
-Demos are automatically recorded with structured names:
+MatchZy records a demo automatically when a match goes live and stops it when
+the map ends. Files are named:
 ```
-demos/{MATCHID}_map{N}_{TEAM1}_vs_{TEAM2}_{DATE}_{TIME}.dem
+demos/serverN/{TIME}_{MATCH_ID}_{MAP}_{TEAM1}_vs_{TEAM2}.dem
 ```
+The dashboard points MatchZy at `demos/server1/` or `demos/server2/` when it
+loads a match; matches loaded outside the dashboard fall back to MatchZy's
+default `game/csgo/MatchZy/` folder.
+
+> `tv_autorecord` must stay **0** (see `cfg/gotv.cfg`): the engine's autorecord
+> grabs the GOTV recorder before MatchZy can, MatchZy's `tv_record` then fails,
+> and no match demo is saved.
 
 ### Browsing Demos
 - **Dashboard:** Go to **Demos** page, select Server 1 or Server 2 tab
+  (also lists demos found in the fallback `MatchZy/` and legacy `replays/` folders)
 - **File system:** Check `<server_dir>/game/csgo/demos/server1/` and `server2/`
 - **Dashboard:** Click **Open Folder** to open the demos directory in Explorer
 

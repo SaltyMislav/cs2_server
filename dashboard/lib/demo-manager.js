@@ -3,17 +3,21 @@ const path = require('path');
 
 class DemoManager {
   static listDemos(serverDir, instance) {
-    const demosDir = path.join(serverDir, 'game', 'csgo', 'demos');
-    // Check instance subdirectory first, then root demos dir
+    const csgoDir = path.join(serverDir, 'game', 'csgo');
+    // Check the instance subdirectory first, then the shared fallbacks:
+    // demos/ root, MatchZy/ (the plugin's default matchzy_demo_path), and
+    // replays/ (where the engine's tv_autorecord used to dump recordings).
     const dirs = [
-      path.join(demosDir, `server${instance}`),
-      demosDir
+      { dir: path.join(csgoDir, 'demos', `server${instance}`), source: null },
+      { dir: path.join(csgoDir, 'demos'), source: null },
+      { dir: path.join(csgoDir, 'MatchZy'), source: 'MatchZy' },
+      { dir: path.join(csgoDir, 'replays'), source: 'replays' }
     ];
 
     const demos = [];
     const seen = new Set();
 
-    for (const dir of dirs) {
+    for (const { dir, source } of dirs) {
       try {
         const files = fs.readdirSync(dir).filter(f => f.endsWith('.dem'));
         for (const f of files) {
@@ -24,6 +28,7 @@ class DemoManager {
           demos.push({
             filename: f,
             path: filepath,
+            source,
             modified: stat.mtime.toISOString(),
             size: stat.size,
             sizeMB: (stat.size / (1024 * 1024)).toFixed(1)
