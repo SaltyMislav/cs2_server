@@ -90,6 +90,13 @@ contextBridge.exposeInMainWorld('api', {
     openFolder: (instance) => ipcRenderer.invoke('demos:openFolder', instance)
   },
 
+  // Round backups (replay any past round)
+  backups: {
+    list: () => ipcRenderer.invoke('backups:list'),
+    restore: (instance, filename) => ipcRenderer.invoke('backups:restore', instance, filename),
+    openFolder: () => ipcRenderer.invoke('backups:openFolder')
+  },
+
   // Health checks
   health: {
     run: () => ipcRenderer.invoke('health:run'),

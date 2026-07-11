@@ -14,6 +14,7 @@ const os = require('os');
 const LogWatcher = require('./lib/log-watcher');
 const StatsReader = require('./lib/stats-reader');
 const DemoManager = require('./lib/demo-manager');
+const BackupManager = require('./lib/backup-manager');
 const SystemMonitor = require('./lib/system-monitor');
 const WebhookServer = require('./lib/webhook-server');
 
@@ -463,6 +464,12 @@ async function loadMatchOnInstance(instance, filename) {
     const destFile = path.join(serverDir, 'game', 'csgo', 'get5', filename);
     fs.writeFileSync(destFile, JSON.stringify(matchData, null, 2), 'utf8');
 
+    // 3.5) Point MatchZy demo recording at the per-instance folder the Demos
+    //    page watches (default is csgo/MatchZy/). Server-console-only setting,
+    //    and RCON counts as console. Best effort: if it doesn't stick, MatchZy
+    //    falls back to MatchZy/, which the Demos page also scans.
+    try { await rconClients[instance].exec(`matchzy_demo_path demos/server${instance}/`); } catch { /* ignore */ }
+
     // 4) Trigger the load.
     const loadResponse = await rconClients[instance].exec(`matchzy_loadmatch get5/${filename}`);
 
@@ -715,6 +722,43 @@ ipcMain.handle('demos:openFolder', async (_, instance) => {
 });
 
 // =============================================================================
+// IPC Handlers - Round backups (replay any past round)
+// =============================================================================
+ipcMain.handle('backups:list', () => {
+  const serverDir = config.get('serverDir');
+  if (!serverDir) return [];
+  return BackupManager.listBackups(serverDir);
+});
+
+ipcMain.handle('backups:restore', async (_, instance, filename) => {
+  try {
+    // Only pass through filenames matching MatchZy's backup naming — the
+    // renderer can't smuggle arbitrary console input into the command.
+    if (!BackupManager.isBackupFilename(filename)) {
+      return { success: false, error: `Not a MatchZy backup file: ${filename}` };
+    }
+    const conn = await ensureRconConnected(instance);
+    if (!conn.success) return conn;
+
+    // Recording restarts after a restore — make sure demos land in the
+    // per-instance folder first (best effort, see loadMatchOnInstance).
+    try { await rconClients[instance].exec(`matchzy_demo_path demos/server${instance}/`); } catch { /* ignore */ }
+
+    const response = await rconClients[instance].exec(`matchzy_loadbackup ${filename}`);
+    return { success: true, response };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('backups:openFolder', () => {
+  const serverDir = config.get('serverDir');
+  if (!serverDir) return;
+  const { shell } = require('electron');
+  shell.openPath(path.join(serverDir, 'game', 'csgo', 'MatchZyDataBackup'));
+});
+
+// =============================================================================
 // IPC Handlers - System Monitor
 // =============================================================================
 ipcMain.handle('monitor:getUsage', async () => {
@@ -822,7 +866,7 @@ function installerParams() {
     versions: {
       metamodVersion: install.metamodVersion || '2.0',
       metamodBuild: install.metamodBuild || '1401',
-      cssVersion: install.counterStrikeSharpVersion || '1.0.368',
+      cssVersion: install.counterStrikeSharpVersion || '1.0.371',
       matchzyVersion: install.matchzyVersion || '0.8.15'
     }
   };

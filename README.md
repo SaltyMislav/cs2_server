@@ -19,8 +19,8 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Live Scoreboard** - Real-time scores via RCON polling and webhook events
 - **RCON Console** - Send commands to either server from the dashboard
 - **Pause System** - Tactical timeouts (4 per team, 30s) + admin technical pauses
-- **Round Backups** - Automatic backups with restore capability
-- **Demo Recording** - Auto-record with structured naming, browse/manage from dashboard
+- **Round Replay** - Every round is backed up automatically; replay any past round of any match from the dashboard
+- **Demo Recording** - MatchZy records matches with structured naming; browse/manage from dashboard
 - **Log Viewer** - Real-time server log tailing in the dashboard
 - **Player Stats** - View per-player K/D/A/ADR from completed matches
 - **Overtime** - MR3 with $16,000 start money
@@ -84,6 +84,17 @@ git push origin v1.1.1
 ```
 
 ## Changelog
+
+### v1.3.0
+
+- **Round Replay** — new card on the Demos page lists MatchZy's automatic per-round backups grouped by match; pick any round of any past match and restore it on either server (`matchzy_loadbackup` over RCON). The server rewinds scores/economy/sides, changes map if needed, and pauses until teams `!unpause`.
+- **Demo recording fixed** — `tv_autorecord` turned off in `gotv.cfg` (the engine's autorecord grabbed the GOTV recorder before MatchZy, so match demos were never saved); the dashboard now points MatchZy at `demos/server1/`/`demos/server2/` on match load, and the demo browser also scans the fallback `MatchZy/` and legacy `replays/` folders.
+- **Plugin pins updated** — CounterStrikeSharp 1.0.371 (fixes the 2026-07-09 CS2 update breakage), Metamod build 1403.
+- Docs: round restore/replay and demo recording guides rewritten for MatchZy (previous instructions referenced CS:GO-era get5 paths).
+
+### v1.2.0
+
+- **Setup page: live install progress** — CS2 installs/updates now show real download/verify progress by polling SteamCMD's appmanifest.
 
 ### v1.1.0
 

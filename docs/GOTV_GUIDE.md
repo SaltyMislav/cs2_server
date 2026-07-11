@@ -56,12 +56,17 @@ Change delay via RCON (dashboard or console):
 rcon tv_delay 120
 ```
 
-## Auto-Recording
+## Match Recording
 
-With `tv_autorecord 1`, GOTV automatically records demos for every match. When using MatchZy, demos are saved with structured names:
+MatchZy starts and stops the recording itself (`tv_record` when the match goes
+live, `tv_stoprecord` when the map ends). Demos are saved with structured names:
 ```
-demos/{MATCHID}_map{N}_{TEAM1}_vs_{TEAM2}_{DATE}_{TIME}.dem
+demos/serverN/{TIME}_{MATCH_ID}_{MAP}_{TEAM1}_vs_{TEAM2}.dem
 ```
+
+> **Keep `tv_autorecord 0`** (the default in `cfg/gotv.cfg`). With autorecord
+> on, the engine grabs the GOTV recorder at map start (dumping demos into
+> `replays/`), MatchZy's `tv_record` then fails, and no match demo is saved.
 
 ### Browsing Demos
 - **Dashboard:** Go to **Demos** page, select the server tab, browse/delete files
@@ -136,6 +141,6 @@ netsh advfirewall firewall add rule name="CS2 GOTV 2" dir=in action=allow protoc
 
 **High delay**: `tv_delay` is in seconds. Default is 90. Minimum is 10 for online (set 0 only for trusted LAN).
 
-**Recording not starting**: Check `tv_autorecord 1`. Verify the `demos/` directory exists. The dashboard **Demos** page shows whether recordings exist.
+**Recording not starting**: Make sure `tv_autorecord` is **0** (it steals the recorder from MatchZy) and `matchzy_demo_recording_enabled` is `true` in `cfg/MatchZy/config.cfg`. Recording only starts when a match goes **live** (not in warmup/practice). The dashboard **Demos** page shows whether recordings exist.
 
 **GOTV lag/stuttering**: Reduce `tv_maxclients` or set up relay servers. Check server CPU usage on the dashboard **Servers** page.
