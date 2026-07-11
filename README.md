@@ -3,7 +3,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/SaltyMislav/cs2_server)](https://github.com/SaltyMislav/cs2_server/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Professional Counter-Strike 2 dedicated server configuration for competitive tournaments. Features an **Electron admin dashboard**, **dual-server support** (run 2 matches simultaneously), and **Windows-first** setup with Linux support. Uses [MatchZy](https://github.com/shobhit-pathak/MatchZy) (get5 for CS2) for match management with ESL/BLAST/PGL standard settings.
+Professional Counter-Strike 2 dedicated server configuration for competitive tournaments. Features an **Electron admin dashboard**, **multi-server support** (run any number of matches simultaneously), and **Windows-first** setup with Linux support. Uses [MatchZy](https://github.com/shobhit-pathak/MatchZy) (get5 for CS2) for match management with ESL/BLAST/PGL standard settings.
 
 ## Features
 
@@ -11,13 +11,13 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Dashboard Installer** - Install/update CS2 + plugins from the Setup page with live progress
 - **Health Checks** - Environment validation with one-click fixes (gameinfo.gi repair, firewall rule)
 - **Team Library** - Save teams once, build matches with two clicks
-- **Dual Server Instances** - Run 2 independent servers from a single CS2 installation
+- **Multi-Server Instances** - Run any number of independent servers from a single CS2 installation; add or remove servers from the dashboard
 - **Match Formats** - Bo1, Bo3, Bo5, and Wingman (2v2)
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
 - **Map Veto** - Automated veto system via MatchZy
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
 - **Live Scoreboard** - Real-time scores via RCON polling and webhook events
-- **RCON Console** - Send commands to either server from the dashboard
+- **RCON Console** - Send commands to any server from the dashboard
 - **Pause System** - Tactical timeouts (4 per team, 30s) + admin technical pauses
 - **Round Replay** - Every round is backed up automatically; replay any past round of any match from the dashboard
 - **Demo Recording** - MatchZy records matches with structured naming; browse/manage from dashboard
@@ -157,7 +157,7 @@ Ports, passwords, hostnames, admin Steam IDs, plugin versions — everything is 
 
 This setup runs **2 independent servers** from a single CS2 installation. Ports and hostnames are configured in `config.json`:
 
-Both servers share `cfg/server.cfg` for base settings (rates, security, game rules) but have independent hostnames, RCON passwords, and server passwords. You can host 2 matches at the same time.
+All servers share `cfg/server.cfg` for base settings (rates, security, game rules) but have independent hostnames, ports, RCON passwords, and server passwords. Each server can host its own match at the same time. Add or remove servers from the dashboard's Servers or Settings page — each new one gets its own `instances` entry in `config.json` with non-colliding default ports.
 
 ## Directory Structure
 

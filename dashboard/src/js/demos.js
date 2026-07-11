@@ -12,10 +12,7 @@ registerPage('demos', {
         <p>Browse recorded match demos and replay past rounds</p>
       </div>
 
-      <div class="tabs">
-        <button class="tab active" data-instance="1">Server 1</button>
-        <button class="tab" data-instance="2">Server 2</button>
-      </div>
+      <div class="tabs"></div>
 
       <div class="card">
         <div class="card-header">
@@ -46,16 +43,20 @@ registerPage('demos', {
     `;
   },
 
-  async init() {
-    const tabs = document.querySelectorAll('[data-page-name="demos"] .tab');
-    tabs.forEach(tab => {
-      tab.addEventListener('click', () => {
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        this._currentInstance = parseInt(tab.dataset.instance);
-        this.loadDemos();
-      });
+  async _renderTabs() {
+    this._instances = await getInstances();
+    const active = await renderInstanceTabs('demos', this._currentInstance, (inst) => {
+      this._currentInstance = inst;
+      this.loadDemos();
     });
+    if (active !== this._currentInstance) {
+      // Previously selected server was removed — fall back to the first one.
+      this._currentInstance = active;
+    }
+  },
+
+  async init() {
+    await this._renderTabs();
 
     document.getElementById('refresh-demos').onclick = () => this.loadDemos();
     document.getElementById('open-demos-folder').onclick = () => {
@@ -85,6 +86,11 @@ registerPage('demos', {
     });
 
     await Promise.all([this.loadDemos(), this.loadBackups()]);
+  },
+
+  // Pick up servers added/removed elsewhere when navigating back.
+  onShow() {
+    this._renderTabs().then(() => Promise.all([this.loadDemos(), this.loadBackups()]));
   },
 
   async loadDemos() {
@@ -132,8 +138,9 @@ registerPage('demos', {
           </div>
           <div class="btn-group">
             <select class="form-input" id="backup-round-${i}" title="Round to restore">${options}</select>
-            <button class="btn btn-secondary btn-sm" data-match-idx="${i}" data-instance="1" title="matchzy_loadbackup on Server 1">Restore on S1</button>
-            <button class="btn btn-secondary btn-sm" data-match-idx="${i}" data-instance="2" title="matchzy_loadbackup on Server 2">Restore on S2</button>
+            ${(this._instances || []).map(inst =>
+              `<button class="btn btn-secondary btn-sm" data-match-idx="${i}" data-instance="${inst}" title="matchzy_loadbackup on Server ${inst}">Restore on S${inst}</button>`
+            ).join('')}
           </div>
         </div>
       `;

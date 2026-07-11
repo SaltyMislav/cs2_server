@@ -69,15 +69,61 @@ async function checkHealthOnStartup() {
   } catch { /* setup page can still run checks manually */ }
 }
 
-// Sidebar server status dots, visible from every page
+// Configured server instance ids (sorted). Falls back to the classic pair so
+// the UI never renders empty if the main process is briefly unavailable.
+async function getInstances() {
+  try {
+    const list = await window.api.instances.list();
+    if (Array.isArray(list) && list.length > 0) return list;
+  } catch { /* fall through */ }
+  return [1, 2];
+}
+
+// Sidebar server status dots, visible from every page. Rows are rebuilt
+// whenever the set of configured servers changes (add/remove).
+let _navInstanceSig = null;
 async function updateNavStatus() {
   try {
-    const statuses = await window.api.server.statusAll();
-    for (const inst of [1, 2]) {
+    const [instances, statuses] = await Promise.all([
+      getInstances(),
+      window.api.server.statusAll()
+    ]);
+    const container = document.getElementById('nav-status');
+    if (!container) return;
+    const sig = instances.join(',');
+    if (sig !== _navInstanceSig) {
+      _navInstanceSig = sig;
+      container.innerHTML = instances.map(inst =>
+        `<div class="nav-status-row"><span class="status-dot" id="nav-dot-${inst}"></span> Server ${inst}</div>`
+      ).join('');
+    }
+    for (const inst of instances) {
       const dot = document.getElementById(`nav-dot-${inst}`);
       if (dot) dot.classList.toggle('running', !!(statuses[inst] && statuses[inst].running));
     }
   } catch { /* main process busy; try again next tick */ }
+}
+
+// Render "Server N" tabs into a page's .tabs container from the live instance
+// list. Call from init() and again from onShow() so tabs pick up servers added
+// or removed elsewhere. Returns the active instance (falls back to the first
+// server when the previously selected one no longer exists).
+async function renderInstanceTabs(pageName, currentInstance, onSelect) {
+  const container = document.querySelector(`[data-page-name="${pageName}"] .tabs`);
+  if (!container) return currentInstance;
+  const instances = await getInstances();
+  const active = instances.includes(currentInstance) ? currentInstance : instances[0];
+  container.innerHTML = instances.map(inst =>
+    `<button class="tab${inst === active ? ' active' : ''}" data-instance="${inst}">Server ${inst}</button>`
+  ).join('');
+  container.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      container.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      onSelect(parseInt(tab.dataset.instance, 10));
+    });
+  });
+  return active;
 }
 
 // Setup navigation
@@ -110,9 +156,23 @@ document.addEventListener('DOMContentLoaded', () => {
   // First run (no server dir or RCON password yet): open the setup wizard.
   // Otherwise start on the servers page.
   (async () => {
+    // One-time notice after a release-tied config.json reset — shown exactly
+    // once, stays until clicked so it can't be missed under the wizard.
+    try {
+      const backup = await window.api.app.consumeConfigResetNotice();
+      if (backup) {
+        showToast(
+          `This release starts with a fresh config.json — your previous settings were backed up to ${backup}. Run the setup wizard to reconfigure.`,
+          'info',
+          { persist: true }
+        );
+      }
+    } catch { /* cosmetic only */ }
     try {
       const s = await window.api.config.getAll();
-      if (!s.serverDir || !s.server1Rcon) {
+      const instances = await getInstances();
+      const hasRcon = instances.some(inst => s[`server${inst}Rcon`]);
+      if (!s.serverDir || !hasRcon) {
         navigateTo('wizard');
         return;
       }
@@ -121,9 +181,9 @@ document.addEventListener('DOMContentLoaded', () => {
   })();
 });
 
-// Helper: show toast notification. Toasts stack; errors persist until
-// clicked so a failure can't scroll away unseen.
-function showToast(message, type = 'info') {
+// Helper: show toast notification. Toasts stack; errors (and toasts with
+// opts.persist) stay until clicked so they can't scroll away unseen.
+function showToast(message, type = 'info', opts = {}) {
   let container = document.getElementById('toast-container');
   if (!container) {
     container = document.createElement('div');
@@ -137,7 +197,7 @@ function showToast(message, type = 'info') {
   toast.onclick = () => toast.remove();
   container.appendChild(toast);
 
-  if (type !== 'danger') {
+  if (type !== 'danger' && !opts.persist) {
     setTimeout(() => {
       toast.classList.add('toast-out');
       setTimeout(() => toast.remove(), 220);

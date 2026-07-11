@@ -52,8 +52,8 @@ let mainWindow;
 paths.ensureSeeded(); // packaged builds: create userData config.json + get5/ on first run
 const config = new ConfigStore();
 const serverManager = new ServerManager(config);
-const rconClients = { 1: null, 2: null };
-const logWatchers = { 1: null, 2: null };
+const rconClients = {}; // instance -> RconClient, created lazily
+const logWatchers = {}; // instance -> LogWatcher, created lazily
 const webhookServer = new WebhookServer();
 const systemMonitor = new SystemMonitor();
 const installer = new Installer();
@@ -178,10 +178,46 @@ ipcMain.handle('server:status', async (_, instance) => {
 });
 
 ipcMain.handle('server:statusAll', async () => {
-  return {
-    1: await serverManager.getStatus(1),
-    2: await serverManager.getStatus(2)
-  };
+  const result = {};
+  for (const inst of config.listInstances()) {
+    result[inst] = await serverManager.getStatus(inst);
+  }
+  return result;
+});
+
+// =============================================================================
+// IPC Handlers - Server Instances (add / remove / list)
+// =============================================================================
+ipcMain.handle('instances:list', () => config.listInstances());
+
+ipcMain.handle('instances:add', () => {
+  try {
+    return { success: true, instance: config.addInstance() };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('instances:remove', async (_, instance) => {
+  try {
+    const status = await serverManager.getStatus(instance);
+    if (status.running) {
+      return { success: false, error: `Server ${instance} is running — stop it before removing` };
+    }
+    if (rconClients[instance]) {
+      rconClients[instance].disconnect();
+      delete rconClients[instance];
+    }
+    if (logWatchers[instance]) {
+      logWatchers[instance].stop();
+      delete logWatchers[instance];
+    }
+    config.removeInstance(instance);
+    clearLoadedMatch(instance);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 // =============================================================================
@@ -341,7 +377,7 @@ async function ensureRconConnected(instance) {
 ipcMain.handle('match:getLoadedAll', async () => {
   const stored = getLoadedMatches();
   const result = {};
-  for (const inst of [1, 2]) {
+  for (const inst of config.listInstances()) {
     const live = await probeMatchZyStatus(inst);
     const entry = stored[inst] ? { ...stored[inst] } : null;
 
@@ -762,11 +798,11 @@ ipcMain.handle('backups:openFolder', () => {
 // IPC Handlers - System Monitor
 // =============================================================================
 ipcMain.handle('monitor:getUsage', async () => {
-  const status1 = await serverManager.getStatus(1);
-  const status2 = await serverManager.getStatus(2);
   const pids = [];
-  if (status1.running && status1.pid) pids.push({ instance: 1, pid: status1.pid });
-  if (status2.running && status2.pid) pids.push({ instance: 2, pid: status2.pid });
+  for (const inst of config.listInstances()) {
+    const status = await serverManager.getStatus(inst);
+    if (status.running && status.pid) pids.push({ instance: inst, pid: status.pid });
+  }
   return systemMonitor.getUsage(pids);
 });
 
@@ -784,10 +820,10 @@ function healthParams() {
     repoDir,
     serverDir: config.get('serverDir'),
     steamcmdDir,
-    instances: [
-      { instance: 1, port: config.get('server1Port') },
-      { instance: 2, port: config.get('server2Port') }
-    ]
+    instances: config.listInstances().map((inst) => ({
+      instance: inst,
+      port: config.get(`server${inst}Port`)
+    }))
   };
 }
 
@@ -808,6 +844,47 @@ ipcMain.handle('health:fix', async (_, id) => {
     return HealthCheck.fixFirewall(cs2Exe);
   }
   return { success: false, error: `No automated fix for check: ${id}` };
+});
+
+// =============================================================================
+// IPC Handlers - Admins (roles)
+// =============================================================================
+ipcMain.handle('admins:list', () => ConfigStore.readAdmins(paths.dataDir()));
+
+// Save the whole admins array to config.json, regenerate the deployed admin
+// files, and best-effort reload them on running servers so changes apply
+// without a restart.
+ipcMain.handle('admins:save', async (_, admins) => {
+  try {
+    const clean = (Array.isArray(admins) ? admins : []).map(a => ({
+      steamId: String(a.steamId || '').trim(),
+      flags: String(a.flags || '').trim() || 'z',
+      immunity: parseInt(a.immunity, 10) || 0,
+      comment: String(a.comment || '').trim()
+    }));
+    ConfigStore.writeAdmins(paths.dataDir(), clean);
+
+    let deployed = false;
+    const reloaded = [];
+    const serverDir = config.get('serverDir');
+    if (serverDir && fs.existsSync(path.join(serverDir, 'game', 'csgo'))) {
+      serverManager.deployAdmins(serverDir);
+      deployed = true;
+      for (const inst of config.listInstances()) {
+        try {
+          const status = await serverManager.getStatus(inst);
+          if (!status.running) continue;
+          const conn = await ensureRconConnected(inst);
+          if (!conn.success) continue;
+          await rconClients[inst].exec('css_reload_admins');
+          reloaded.push(inst);
+        } catch { /* best effort — files are picked up on next start anyway */ }
+      }
+    }
+    return { success: true, deployed, reloaded };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 // =============================================================================
@@ -927,6 +1004,14 @@ ipcMain.handle('installer:isRunning', () => installer.isRunning());
 // =============================================================================
 // Where config.json / get5 configs live: repo root in dev, userData packaged.
 ipcMain.handle('app:getRepoDir', () => paths.dataDir());
+
+// One-time notice after a release-tied config.json reset: returns the backup
+// path once, then clears it so the toast only ever shows on the first launch.
+ipcMain.handle('app:consumeConfigResetNotice', () => {
+  const notice = config.get('configResetNotice');
+  if (notice) config.set('configResetNotice', '');
+  return notice || null;
+});
 
 ipcMain.handle('app:openDataDir', () => {
   const { shell } = require('electron');

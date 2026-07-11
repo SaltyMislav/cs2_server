@@ -64,11 +64,20 @@ if (Test-Path "$CsgoDir\addons\metamod") {
     Copy-Item -Path "$RepoDir\addons\metamod\metaplugins.ini" -Destination "$CsgoDir\addons\metamod\" -Force
 }
 
-# Create directories
-New-Item -ItemType Directory -Force -Path "$CsgoDir\demos\server1" | Out-Null
-New-Item -ItemType Directory -Force -Path "$CsgoDir\demos\server2" | Out-Null
-New-Item -ItemType Directory -Force -Path "$CsgoDir\logs\server1" | Out-Null
-New-Item -ItemType Directory -Force -Path "$CsgoDir\logs\server2" | Out-Null
+# Create directories — one demos/ and logs/ folder per configured instance
+$instanceIds = @("1", "2")
+$instConfigPath = Join-Path $RepoDir "config.json"
+if (Test-Path $instConfigPath) {
+    try {
+        $instCfg = Get-Content $instConfigPath -Raw | ConvertFrom-Json
+        $ids = @($instCfg.instances.PSObject.Properties.Name)
+        if ($ids.Count -gt 0) { $instanceIds = $ids }
+    } catch { }
+}
+foreach ($id in $instanceIds) {
+    New-Item -ItemType Directory -Force -Path "$CsgoDir\demos\server$id" | Out-Null
+    New-Item -ItemType Directory -Force -Path "$CsgoDir\logs\server$id" | Out-Null
+}
 New-Item -ItemType Directory -Force -Path "$CsgoDir\addons\sourcemod\get5\backup" | Out-Null
 
 # Deploy admins from config.json -> MatchZy + CounterStrikeSharp

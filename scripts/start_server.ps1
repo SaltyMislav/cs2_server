@@ -7,7 +7,7 @@
 # =============================================================================
 
 param(
-    [ValidateSet(1, 2)]
+    [ValidateRange(1, 99)]
     [int]$Instance = 1,
     [string]$Map = ""
 )
@@ -33,8 +33,12 @@ $MaxPlayers = if ($Config.server.maxPlayers) { $Config.server.maxPlayers } else 
 if (-not $Map) { $Map = if ($Config.server.defaultMap) { $Config.server.defaultMap } else { "de_dust2" } }
 
 $InstConfig = $Config.instances."$Instance"
-$gamePort = if ($InstConfig.port) { $InstConfig.port } else { if ($Instance -eq 1) { 27015 } else { 27025 } }
-$tvPort = if ($InstConfig.tvPort) { $InstConfig.tvPort } else { if ($Instance -eq 1) { 27020 } else { 27030 } }
+if (-not $InstConfig) {
+    Write-Host "[WARN] Instance $Instance not found in config.json — using default ports." -ForegroundColor Yellow
+}
+# Defaults step by 10 per instance: 27015/27020, 27025/27030, 27035/27040, ...
+$gamePort = if ($InstConfig.port) { $InstConfig.port } else { 27015 + ($Instance - 1) * 10 }
+$tvPort = if ($InstConfig.tvPort) { $InstConfig.tvPort } else { 27020 + ($Instance - 1) * 10 }
 $Hostname = if ($InstConfig.hostname) { $InstConfig.hostname } else { "CS2 Tournament Server $Instance" }
 $RconPassword = if ($InstConfig.rconPassword) { $InstConfig.rconPassword } else { "" }
 $SvPassword = if ($InstConfig.svPassword) { $InstConfig.svPassword } else { "" }

@@ -6,8 +6,8 @@ registerPage("rcon", {
   _currentInstance: 1,
   _history: [],
   _historyIndex: -1,
-  // Store console output per server instance
-  _consoleLines: { 1: [], 2: [] },
+  // Store console output per server instance (keyed lazily)
+  _consoleLines: {},
 
   render() {
     return `
@@ -16,10 +16,7 @@ registerPage("rcon", {
         <p>Send commands to your CS2 servers</p>
       </div>
 
-      <div class="tabs">
-        <button class="tab active" data-instance="1">Server 1</button>
-        <button class="tab" data-instance="2">Server 2</button>
-      </div>
+      <div class="tabs"></div>
 
       <div class="card">
         <div class="flex-between mb-8">
@@ -90,17 +87,21 @@ registerPage("rcon", {
     `;
   },
 
-  async init() {
-    const tabs = document.querySelectorAll('[data-page-name="rcon"] .tab');
-    tabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        tabs.forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        this._currentInstance = parseInt(tab.dataset.instance);
-        this._restoreConsole();
-        this.checkConnection();
-      });
+  async _renderTabs() {
+    const active = await renderInstanceTabs("rcon", this._currentInstance, (inst) => {
+      this._currentInstance = inst;
+      this._restoreConsole();
+      this.checkConnection();
     });
+    if (active !== this._currentInstance) {
+      // Previously selected server was removed — fall back to the first one.
+      this._currentInstance = active;
+      this._restoreConsole();
+    }
+  },
+
+  async init() {
+    await this._renderTabs();
 
     document.getElementById("rcon-connect").onclick = () => this.connect();
     document.getElementById("rcon-disconnect").onclick = () =>
@@ -154,6 +155,11 @@ registerPage("rcon", {
 
     // Commands auto-connect; just probe and show the current state.
     await this.checkConnection();
+  },
+
+  // Pick up servers added/removed elsewhere when navigating back.
+  onShow() {
+    this._renderTabs();
   },
 
   async connect() {

@@ -6,6 +6,7 @@ registerPage('wizard', {
   _step: 0,
   _hasCs2: false,
   _finished: false,
+  _instances: [],
 
   STEPS: ['Server Directory', 'Names & Passwords', 'Ports', 'Admin', 'Finish'],
 
@@ -33,23 +34,15 @@ registerPage('wizard', {
         </div>
 
         <div id="wstep-1" class="hidden">
-          <h3 class="mb-8">Server names & passwords</h3>
-          <div class="form-row">
-            <div class="form-group"><label>Server 1 Hostname</label><input type="text" class="form-input" id="w-host1"></div>
-            <div class="form-group"><label>Server 2 Hostname</label><input type="text" class="form-input" id="w-host2"></div>
+          <div class="flex-between mb-8">
+            <h3>Server names & passwords</h3>
+            <button class="btn btn-secondary btn-sm" id="w-genpass" title="Fill blank RCON passwords with generated ones">Generate RCON</button>
           </div>
-          <div class="form-row">
-            <div class="form-group"><label>Server 1 Join Password (empty = open)</label><input type="text" class="form-input" id="w-pass1"></div>
-            <div class="form-group"><label>Server 2 Join Password (empty = open)</label><input type="text" class="form-input" id="w-pass2"></div>
-          </div>
-          <div class="flex-between mb-8" style="margin-top:8px">
-            <label style="font-size:12px;color:var(--text-secondary);font-weight:500">RCON Passwords (how the dashboard controls the servers)</label>
-            <button class="btn btn-secondary btn-sm" id="w-genpass">Generate</button>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><input type="text" class="form-input" id="w-rcon1" placeholder="Server 1 — blank = auto-generate"></div>
-            <div class="form-group"><input type="text" class="form-input" id="w-rcon2" placeholder="Server 2 — blank = auto-generate"></div>
-          </div>
+          <p class="text-muted mb-16" style="font-size:12px">
+            RCON is how the dashboard controls each server. Blank RCON passwords are auto-generated.
+            More servers can be added later from the Servers page.
+          </p>
+          <div id="w-servers-names"><!-- one row per configured server --></div>
         </div>
 
         <div id="wstep-2" class="hidden">
@@ -57,14 +50,7 @@ registerPage('wizard', {
           <p class="text-muted mb-16" style="font-size:12px">
             Defaults work for almost everyone. Each server needs a game port and a GOTV port (UDP).
           </p>
-          <div class="form-row">
-            <div class="form-group"><label>Server 1 Game Port</label><input type="number" class="form-input" id="w-port1"></div>
-            <div class="form-group"><label>Server 1 GOTV Port</label><input type="number" class="form-input" id="w-tvport1"></div>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label>Server 2 Game Port</label><input type="number" class="form-input" id="w-port2"></div>
-            <div class="form-group"><label>Server 2 GOTV Port</label><input type="number" class="form-input" id="w-tvport2"></div>
-          </div>
+          <div id="w-servers-ports"><!-- one row per configured server --></div>
           <button class="btn btn-secondary btn-sm" id="w-checkports">Check availability</button>
           <div id="w-ports-status" class="text-muted" style="font-size:12px;margin-top:8px"></div>
         </div>
@@ -74,6 +60,7 @@ registerPage('wizard', {
           <p class="text-muted mb-16" style="font-size:12px">
             Paste your SteamID64 or Steam profile URL. You get full in-game admin (flag z)
             and are whitelisted as a spectator on every match. Optional, but strongly recommended.
+            More roles (match admins, observers) can be added later in Settings &rarr; Admins &amp; Roles.
           </p>
           <div class="form-row">
             <div class="form-group"><label>SteamID64 or profile URL</label><input type="text" class="form-input" id="w-admin-id" placeholder="76561198… or https://steamcommunity.com/profiles/…"></div>
@@ -122,8 +109,9 @@ registerPage('wizard', {
     };
     document.getElementById('w-serverdir').addEventListener('change', () => this.checkServerDir());
     document.getElementById('w-genpass').onclick = () => {
-      document.getElementById('w-rcon1').value = this._genPassword();
-      document.getElementById('w-rcon2').value = this._genPassword();
+      for (const inst of this._instances) {
+        document.getElementById(`w-rcon${inst}`).value = this._genPassword();
+      }
     };
     document.getElementById('w-checkports').onclick = () => this.checkPorts();
 
@@ -148,18 +136,32 @@ registerPage('wizard', {
 
   async loadDefaults() {
     const s = await window.api.config.getAll();
+    this._instances = await getInstances();
+
+    // Build the per-server field rows for the names and ports steps.
+    document.getElementById('w-servers-names').innerHTML = this._instances.map(inst => `
+      <div class="form-row-3">
+        <div class="form-group"><label>Server ${inst} Hostname</label><input type="text" class="form-input" id="w-host${inst}"></div>
+        <div class="form-group"><label>Join Password (empty = open)</label><input type="text" class="form-input" id="w-pass${inst}"></div>
+        <div class="form-group"><label>RCON Password</label><input type="text" class="form-input" id="w-rcon${inst}" placeholder="blank = auto-generate"></div>
+      </div>
+    `).join('');
+    document.getElementById('w-servers-ports').innerHTML = this._instances.map(inst => `
+      <div class="form-row">
+        <div class="form-group"><label>Server ${inst} Game Port</label><input type="number" class="form-input" id="w-port${inst}"></div>
+        <div class="form-group"><label>Server ${inst} GOTV Port</label><input type="number" class="form-input" id="w-tvport${inst}"></div>
+      </div>
+    `).join('');
+
     const setVal = (id, v) => { document.getElementById(id).value = v == null ? '' : v; };
     setVal('w-serverdir', s.serverDir || '');
-    setVal('w-host1', s.server1Hostname || 'CS2 Tournament Server 1');
-    setVal('w-host2', s.server2Hostname || 'CS2 Tournament Server 2');
-    setVal('w-pass1', s.server1Password || '');
-    setVal('w-pass2', s.server2Password || '');
-    setVal('w-rcon1', s.server1Rcon || '');
-    setVal('w-rcon2', s.server2Rcon || '');
-    setVal('w-port1', s.server1Port || 27015);
-    setVal('w-tvport1', s.server1TvPort || 27020);
-    setVal('w-port2', s.server2Port || 27025);
-    setVal('w-tvport2', s.server2TvPort || 27030);
+    for (const inst of this._instances) {
+      setVal(`w-host${inst}`, s[`server${inst}Hostname`] || `CS2 Tournament Server ${inst}`);
+      setVal(`w-pass${inst}`, s[`server${inst}Password`] || '');
+      setVal(`w-rcon${inst}`, s[`server${inst}Rcon`] || '');
+      setVal(`w-port${inst}`, s[`server${inst}Port`] || 27015 + (inst - 1) * 10);
+      setVal(`w-tvport${inst}`, s[`server${inst}TvPort`] || 27020 + (inst - 1) * 10);
+    }
   },
 
   showStep(i) {
@@ -195,12 +197,10 @@ registerPage('wizard', {
   },
 
   _portFields() {
-    return [
-      ['Server 1 game', 'w-port1'],
-      ['Server 1 GOTV', 'w-tvport1'],
-      ['Server 2 game', 'w-port2'],
-      ['Server 2 GOTV', 'w-tvport2']
-    ].map(([label, id]) => ({ label, id, value: parseInt(document.getElementById(id).value, 10) || 0 }));
+    return this._instances.flatMap(inst => [
+      [`Server ${inst} game`, `w-port${inst}`],
+      [`Server ${inst} GOTV`, `w-tvport${inst}`]
+    ]).map(([label, id]) => ({ label, id, value: parseInt(document.getElementById(id).value, 10) || 0 }));
   },
 
   async checkPorts() {
@@ -230,15 +230,15 @@ registerPage('wizard', {
     }
     if (this._step === 1) {
       // Blank RCON passwords are auto-generated — zero thinking required
-      for (const id of ['w-rcon1', 'w-rcon2']) {
-        const el = document.getElementById(id);
+      for (const inst of this._instances) {
+        const el = document.getElementById(`w-rcon${inst}`);
         if (!el.value.trim()) el.value = this._genPassword();
       }
     }
     if (this._step === 2) {
       const ports = this._portFields();
       if (ports.some(p => !p.value)) {
-        showToast('All four ports are required', 'danger');
+        showToast('All ports are required', 'danger');
         return;
       }
       if (new Set(ports.map(p => p.value)).size !== ports.length) {
@@ -268,20 +268,16 @@ registerPage('wizard', {
   _collect() {
     const val = (id) => document.getElementById(id).value.trim();
     const num = (id) => parseInt(document.getElementById(id).value, 10) || 0;
+    const settings = { serverDir: val('w-serverdir') };
+    for (const inst of this._instances) {
+      settings[`server${inst}Hostname`] = val(`w-host${inst}`);
+      settings[`server${inst}Password`] = val(`w-pass${inst}`);
+      settings[`server${inst}Rcon`] = val(`w-rcon${inst}`);
+      settings[`server${inst}Port`] = num(`w-port${inst}`);
+      settings[`server${inst}TvPort`] = num(`w-tvport${inst}`);
+    }
     return {
-      settings: {
-        serverDir: val('w-serverdir'),
-        server1Hostname: val('w-host1'),
-        server2Hostname: val('w-host2'),
-        server1Password: val('w-pass1'),
-        server2Password: val('w-pass2'),
-        server1Rcon: val('w-rcon1'),
-        server2Rcon: val('w-rcon2'),
-        server1Port: num('w-port1'),
-        server1TvPort: num('w-tvport1'),
-        server2Port: num('w-port2'),
-        server2TvPort: num('w-tvport2')
-      },
+      settings,
       adminSteamId: val('w-admin-id'),
       adminName: val('w-admin-name')
     };
@@ -291,13 +287,16 @@ registerPage('wizard', {
     const d = this._collect();
     const s = d.settings;
     const row = (k, v) => `<tr><td class="text-muted" style="width:220px">${k}</td><td style="font-family:var(--font-mono);font-size:12px">${this._esc(v)}</td></tr>`;
+    const serverRows = this._instances.map(inst =>
+      row(`Server ${inst}`, `${s[`server${inst}Hostname`]} — port ${s[`server${inst}Port`]}, GOTV ${s[`server${inst}TvPort`]}${s[`server${inst}Password`] ? ', join password set' : ', open'}`)
+    ).join('');
+    const allRconSet = this._instances.every(inst => s[`server${inst}Rcon`]);
     document.getElementById('w-review').innerHTML = `
       <table class="table">
         <tbody>
           ${row('Server directory', s.serverDir + (this._hasCs2 ? ' (CS2 installed)' : ' (CS2 will be installed)'))}
-          ${row('Server 1', `${s.server1Hostname} — port ${s.server1Port}, GOTV ${s.server1TvPort}${s.server1Password ? ', join password set' : ', open'}`)}
-          ${row('Server 2', `${s.server2Hostname} — port ${s.server2Port}, GOTV ${s.server2TvPort}${s.server2Password ? ', join password set' : ', open'}`)}
-          ${row('RCON passwords', s.server1Rcon && s.server2Rcon ? 'set (shown in Settings)' : 'MISSING')}
+          ${serverRows}
+          ${row('RCON passwords', allRconSet ? 'set (shown in Settings)' : 'MISSING')}
           ${row('Head admin', d.adminSteamId ? `${d.adminSteamId}${d.adminName ? ` (${d.adminName})` : ''}` : 'none — add later in config.json')}
         </tbody>
       </table>

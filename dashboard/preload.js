@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld('api', {
     statusAll: () => ipcRenderer.invoke('server:statusAll')
   },
 
+  // Server instances (add/remove/list)
+  instances: {
+    list: () => ipcRenderer.invoke('instances:list'),
+    add: () => ipcRenderer.invoke('instances:add'),
+    remove: (instance) => ipcRenderer.invoke('instances:remove', instance)
+  },
+
   // RCON
   rcon: {
     connect: (instance) => ipcRenderer.invoke('rcon:connect', instance),
@@ -97,6 +104,12 @@ contextBridge.exposeInMainWorld('api', {
     openFolder: () => ipcRenderer.invoke('backups:openFolder')
   },
 
+  // Admins (roles)
+  admins: {
+    list: () => ipcRenderer.invoke('admins:list'),
+    save: (admins) => ipcRenderer.invoke('admins:save', admins)
+  },
+
   // Health checks
   health: {
     run: () => ipcRenderer.invoke('health:run'),
@@ -137,6 +150,7 @@ contextBridge.exposeInMainWorld('api', {
     getRepoDir: () => ipcRenderer.invoke('app:getRepoDir'),
     getVersion: () => ipcRenderer.invoke('app:getVersion'),
     openDataDir: () => ipcRenderer.invoke('app:openDataDir'),
+    consumeConfigResetNotice: () => ipcRenderer.invoke('app:consumeConfigResetNotice'),
     exportConfig: () => ipcRenderer.invoke('app:exportConfig'),
     importConfig: () => ipcRenderer.invoke('app:importConfig')
   },
