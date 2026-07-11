@@ -71,6 +71,46 @@ sv_maxupdaterate 128
 ```
 More forgiving for players with unstable connections.
 
+## Internet Play (Online Hosting)
+
+By default the servers run in LAN mode (`sv_lan 1`) — only players on your local network
+can join. Three things are required for players to connect over the internet:
+
+### 1. GSLT (Game Server Login Token)
+
+Steam requires every public dedicated server to log in with a GSLT. Without one, a server
+running `sv_lan 0` cannot register with the Steam game-server network and internet clients
+cannot connect.
+
+1. Go to <https://steamcommunity.com/dev/managegameservers> (any Steam account with
+   CS2 that is not limited and has no VAC ban on App 730).
+2. Create one token per server instance with **App ID 730**.
+3. Paste each token into the server's **GSLT Token** field on the dashboard's Settings
+   page, or set `instances.<N>.gsltToken` in `config.json`.
+
+The token is passed to the server as `+sv_setsteamaccount` on start. Tokens are free;
+Steam expires unused tokens after a while, so regenerate if a server stops registering.
+
+### 2. Switch to Internet mode
+
+Set **Network Mode** to *Internet* on the dashboard's Settings page (or set
+`server.lanMode` to `false` in `config.json`). This starts servers with `+sv_lan 0`.
+The change applies the next time a server is started.
+
+### 3. Port forwarding
+
+Each instance needs its game port and GOTV port (both **UDP**) forwarded on your router
+to the machine running the servers — e.g. with the defaults: 27015 + 27020 for server 1,
+27025 + 27030 for server 2. Consult your router's manual for port-forwarding setup, and
+consider a static LAN IP (or DHCP reservation) for the server machine so the forwards
+don't break. Players then connect with `connect <your-public-ip>:<port>`.
+
+Windows Firewall must also allow the traffic — see the firewall section below (the
+dashboard's Setup page has a one-click fix).
+
+Also consider the **Online Tournament** rate settings above (`sv_maxrate`) instead of the
+LAN defaults when hosting over a residential connection.
+
 ## Port Configuration
 
 Ports are configured in `config.json` under `instances`. Each server instance has:

@@ -138,8 +138,8 @@ All settings live in `config.json` (gitignored — never committed). Copy `confi
     "tags": "tournament,competitive,matchzy"
   },
   "instances": {
-    "1": { "port": 27015, "tvPort": 27020, "hostname": "...", "rconPassword": "...", "svPassword": "" },
-    "2": { "port": 27025, "tvPort": 27030, "hostname": "...", "rconPassword": "...", "svPassword": "" }
+    "1": { "port": 27015, "tvPort": 27020, "hostname": "...", "rconPassword": "...", "svPassword": "", "gsltToken": "" },
+    "2": { "port": 27025, "tvPort": 27030, "hostname": "...", "rconPassword": "...", "svPassword": "", "gsltToken": "" }
   },
   "admins": [
     { "steamId": "76561198XXXXXXXXX", "flags": "z", "immunity": 99, "comment": "Head Admin" },
@@ -152,6 +152,8 @@ All settings live in `config.json` (gitignored — never committed). Copy `confi
 ```
 
 Ports, passwords, hostnames, admin Steam IDs, plugin versions — everything is in this one file. The dashboard, scripts, and server all read from it.
+
+For internet (non-LAN) play, set `server.lanMode` to `false` (or switch Network Mode to *Internet* in the dashboard's Settings page) and give each instance a free GSLT token — see [docs/NETWORK_SETTINGS.md](docs/NETWORK_SETTINGS.md#internet-play-online-hosting).
 
 ## Server Instances
 
