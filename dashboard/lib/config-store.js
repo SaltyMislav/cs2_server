@@ -9,6 +9,7 @@ const paths = require('./paths');
 // runtime state kept in the electron-store.
 const SETTINGS = {
   serverDir:       { path: ['server', 'dir'], default: '' },
+  lanMode:         { path: ['server', 'lanMode'], default: true },
   webhookPort:     { path: ['webhook', 'port'], default: 27080 },
   webhookEnabled:  { path: ['webhook', 'enabled'], default: false }
 };
@@ -16,13 +17,14 @@ const SETTINGS = {
 // Per-server settings use flat keys of the form server<N><Field> (server3Port,
 // server3Rcon, …) resolved dynamically for any instance number, so the number
 // of servers is only bounded by config.json's `instances` object.
-const SERVER_KEY_RE = /^server(\d+)(Port|TvPort|Rcon|Hostname|Password)$/;
+const SERVER_KEY_RE = /^server(\d+)(Port|TvPort|Rcon|Hostname|Password|Gslt)$/;
 const SERVER_FIELDS = {
   Port:     { prop: 'port',         default: (n) => 27015 + (n - 1) * 10 },
   TvPort:   { prop: 'tvPort',       default: (n) => 27020 + (n - 1) * 10 },
   Rcon:     { prop: 'rconPassword', default: () => '' },
   Hostname: { prop: 'hostname',     default: (n) => `CS2 Tournament Server ${n}` },
-  Password: { prop: 'svPassword',   default: () => '' }
+  Password: { prop: 'svPassword',   default: () => '' },
+  Gslt:     { prop: 'gsltToken',    default: () => '' }
 };
 
 function settingSpec(key) {
@@ -270,7 +272,8 @@ class ConfigStore {
       tvPort,
       hostname: SERVER_FIELDS.Hostname.default(id),
       rconPassword: '',
-      svPassword: ''
+      svPassword: '',
+      gsltToken: ''
     };
     this._writeFile(data);
     return id;

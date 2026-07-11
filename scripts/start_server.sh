@@ -38,6 +38,12 @@ TV_PORT=$(jq -r ".instances.\"$INSTANCE\".tvPort // 27020" "$CONFIG_FILE")
 HOSTNAME=$(jq -r ".instances.\"$INSTANCE\".hostname // \"CS2 Tournament Server $INSTANCE\"" "$CONFIG_FILE")
 RCON_PASSWORD=$(jq -r ".instances.\"$INSTANCE\".rconPassword // empty" "$CONFIG_FILE")
 SV_PASSWORD=$(jq -r ".instances.\"$INSTANCE\".svPassword // empty" "$CONFIG_FILE")
+GSLT_TOKEN=$(jq -r ".instances.\"$INSTANCE\".gsltToken // empty" "$CONFIG_FILE")
+
+# sv_lan defaults to 1 (LAN); set server.lanMode to false in config.json for internet play
+LAN_MODE=$(jq -r '.server.lanMode // true' "$CONFIG_FILE")
+SV_LAN=1
+if [[ "$LAN_MODE" == "false" ]]; then SV_LAN=0; fi
 
 # Verify server exists
 if [[ ! -f "$SERVER_DIR/game/bin/linuxsteamrt64/cs2" ]]; then
@@ -63,6 +69,7 @@ cd "$SERVER_DIR"
 EXTRA_ARGS=""
 if [[ -n "$RCON_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +rcon_password $RCON_PASSWORD"; fi
 if [[ -n "$SV_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_password $SV_PASSWORD"; fi
+if [[ -n "$GSLT_TOKEN" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_setsteamaccount $GSLT_TOKEN"; fi
 
 "$SERVER_DIR/game/bin/linuxsteamrt64/cs2" \
     -dedicated \
@@ -77,6 +84,7 @@ if [[ -n "$SV_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_password $SV_PASSWO
     +tv_port "$TV_PORT" \
     +tv_enable 1 \
     +hostname "$HOSTNAME" \
+    +sv_lan "$SV_LAN" \
     $EXTRA_ARGS
 
 # =============================================================================

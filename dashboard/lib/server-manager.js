@@ -38,6 +38,7 @@ class ServerManager {
     const hostname = this.config.get(`server${instance}Hostname`) || instConfig.hostname;
     const rconPassword = this.config.get(`server${instance}Rcon`) || instConfig.rconPassword || '';
     const svPassword = this.config.get(`server${instance}Password`) || instConfig.svPassword || '';
+    const gsltToken = this.config.get(`server${instance}Gslt`) || instConfig.gsltToken || '';
     const maxPlayers = String(serverConfig.maxPlayers || 12);
     const gameType = String(serverConfig.gameType !== undefined ? serverConfig.gameType : 0);
     const gameMode = String(serverConfig.gameMode !== undefined ? serverConfig.gameMode : 1);
@@ -74,6 +75,10 @@ class ServerManager {
       '+sv_lan', lanMode ? '1' : '0',
       '+sv_tags', tags
     ];
+
+    // GSLT logs the server into Steam's game-server network — required for
+    // internet clients to connect when sv_lan is 0. LAN servers run without one.
+    if (gsltToken) args.push('+sv_setsteamaccount', gsltToken);
 
     // Use 'cmd /c start' to open a visible console window for the server.
     // Quote empty strings too — otherwise an empty value collapses during join

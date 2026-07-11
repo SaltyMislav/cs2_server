@@ -42,6 +42,9 @@ $tvPort = if ($InstConfig.tvPort) { $InstConfig.tvPort } else { 27020 + ($Instan
 $Hostname = if ($InstConfig.hostname) { $InstConfig.hostname } else { "CS2 Tournament Server $Instance" }
 $RconPassword = if ($InstConfig.rconPassword) { $InstConfig.rconPassword } else { "" }
 $SvPassword = if ($InstConfig.svPassword) { $InstConfig.svPassword } else { "" }
+$GsltToken = if ($InstConfig.gsltToken) { $InstConfig.gsltToken } else { "" }
+# sv_lan defaults to 1 (LAN); set server.lanMode to false in config.json for internet play
+$LanMode = if ($null -ne $Config.server.lanMode) { [bool]$Config.server.lanMode } else { $true }
 
 $cs2Exe = Join-Path $ServerDir "game\bin\win64\cs2.exe"
 if (-not (Test-Path $cs2Exe)) {
@@ -75,10 +78,12 @@ $arguments = @(
     "+tv_port", $tvPort
     "+tv_enable", "1"
     "+hostname", "`"$Hostname`""
+    "+sv_lan", $(if ($LanMode) { "1" } else { "0" })
 )
 
 if ($RconPassword) { $arguments += @("+rcon_password", $RconPassword) }
 if ($SvPassword) { $arguments += @("+sv_password", $SvPassword) }
+if ($GsltToken) { $arguments += @("+sv_setsteamaccount", $GsltToken) }
 
 Start-Process -FilePath $cs2Exe -ArgumentList $arguments -WorkingDirectory $ServerDir
 

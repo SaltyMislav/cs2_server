@@ -14,14 +14,16 @@
       "tvPort": 27020,
       "hostname": "CS2 Tournament Server 1",
       "rconPassword": "",
-      "svPassword": ""
+      "svPassword": "",
+      "gsltToken": ""
     },
     "2": {
       "port": 27025,
       "tvPort": 27030,
       "hostname": "CS2 Tournament Server 2",
       "rconPassword": "",
-      "svPassword": ""
+      "svPassword": "",
+      "gsltToken": ""
     }
   },
   "webhook": {

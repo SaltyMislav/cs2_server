@@ -23,6 +23,25 @@ registerPage('settings', {
         </div>
       </div>
 
+      <div class="card">
+        <div class="card-header">
+          <h3>Network Mode</h3>
+        </div>
+        <div class="form-group">
+          <label>Where players connect from</label>
+          <select class="form-select" id="setting-lanMode" style="width:320px">
+            <option value="1">LAN only (sv_lan 1)</option>
+            <option value="0">Internet (sv_lan 0 — requires a GSLT per server)</option>
+          </select>
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:0">
+          Internet mode registers each server with Steam so players outside your network can
+          connect. Every server needs its own free GSLT token (App ID 730) from
+          <strong>steamcommunity.com/dev/managegameservers</strong>, and the game + GOTV UDP
+          ports must be forwarded on your router. Applies on next server start.
+        </p>
+      </div>
+
       <div id="settings-servers"><!-- one card per configured server --></div>
 
       <div class="btn-group" style="margin-bottom:16px">
@@ -202,9 +221,10 @@ registerPage('settings', {
   _fields() {
     return [
       'serverDir',
+      'lanMode',
       ...this._instances.flatMap(inst => [
         `server${inst}Port`, `server${inst}TvPort`, `server${inst}Rcon`,
-        `server${inst}Hostname`, `server${inst}Password`
+        `server${inst}Hostname`, `server${inst}Password`, `server${inst}Gslt`
       ]),
       'webhookPort'
     ];
@@ -241,6 +261,11 @@ registerPage('settings', {
             <input type="password" class="form-input" id="setting-server${inst}Rcon" placeholder="rcon password">
           </div>
         </div>
+        <div class="form-group">
+          <label>GSLT Token (needed for Internet mode)</label>
+          <input type="text" class="form-input" id="setting-server${inst}Gslt"
+                 placeholder="from steamcommunity.com/dev/managegameservers — App ID 730, one per server">
+        </div>
       </div>
     `;
   },
@@ -258,9 +283,9 @@ registerPage('settings', {
     const settings = await window.api.config.getAll();
     for (const f of this._fields()) {
       const el = document.getElementById(`setting-${f}`);
-      if (el && settings[f] !== undefined && settings[f] !== '') {
-        el.value = settings[f];
-      }
+      if (!el || settings[f] === undefined || settings[f] === '') continue;
+      // lanMode is a boolean in config.json; the select uses '1'/'0'
+      el.value = f === 'lanMode' ? (settings[f] ? '1' : '0') : settings[f];
     }
   },
 
@@ -352,6 +377,7 @@ registerPage('settings', {
         if (!el) continue;
         let val = el.value;
         if (el.type === 'number') val = parseInt(val) || 0;
+        if (f === 'lanMode') val = val === '1';
         const result = await window.api.config.set(f, val);
         if (result && result.success === false && !firstError) {
           firstError = result.error;
@@ -398,7 +424,7 @@ registerPage('settings', {
       for (const f of this._fields()) {
         const el = document.getElementById(`setting-${f}`);
         if (el && current[f] !== undefined) {
-          el.value = current[f];
+          el.value = f === 'lanMode' ? (current[f] ? '1' : '0') : current[f];
         }
       }
       showToast('Settings reloaded from config', 'info');
