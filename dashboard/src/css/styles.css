@@ -263,8 +263,23 @@ body {
 
 .card-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* One column per server card, wrapping as servers are added */
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
   gap: 16px;
+}
+
+/* Admins & Roles editor (Settings page) */
+.admin-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.admin-row-head {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
 }
 
 /* =============================================================================

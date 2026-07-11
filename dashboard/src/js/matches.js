@@ -102,10 +102,7 @@ registerPage("matches", {
           <div class="card mt-16">
             <div class="flex-between mb-8">
               <h3>Fill Rosters from Server</h3>
-              <div class="btn-group">
-                <button class="btn btn-secondary btn-sm" id="grab-players-1">Fetch Server 1</button>
-                <button class="btn btn-secondary btn-sm" id="grab-players-2">Fetch Server 2</button>
-              </div>
+              <div class="btn-group" id="grab-players-buttons"></div>
             </div>
             <div id="connected-players-list" class="text-muted" style="font-size:12px">
               Have players join the server, fetch them here, then assign each one to a team — no SteamID typing.
@@ -188,10 +185,8 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
             </div>
           </div>
 
-          <div class="btn-group mt-16">
+          <div class="btn-group mt-16" id="save-match-buttons">
             <button class="btn btn-primary" id="save-match"><span id="save-match-label">Save Config</span></button>
-            <button class="btn btn-secondary" id="save-and-load-1">Save & Load on Server 1</button>
-            <button class="btn btn-secondary" id="save-and-load-2">Save & Load on Server 2</button>
           </div>
         </div>
       </div>
@@ -234,6 +229,33 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     `;
   },
 
+  // Rebuild the per-server buttons (roster fetch, save & load) from the live
+  // instance list. Called from init and again from onShow.
+  async _renderInstanceButtons() {
+    this._instances = await getInstances();
+
+    document.getElementById("grab-players-buttons").innerHTML = this._instances
+      .map(
+        (inst) =>
+          `<button class="btn btn-secondary btn-sm" data-grab-instance="${inst}">Fetch Server ${inst}</button>`,
+      )
+      .join("");
+
+    const saveGroup = document.getElementById("save-match-buttons");
+    saveGroup
+      .querySelectorAll("button[data-load-instance]")
+      .forEach((b) => b.remove());
+    saveGroup.insertAdjacentHTML(
+      "beforeend",
+      this._instances
+        .map(
+          (inst) =>
+            `<button class="btn btn-secondary" data-load-instance="${inst}">Save & Load on Server ${inst}</button>`,
+        )
+        .join(""),
+    );
+  },
+
   async init() {
     document.getElementById("tab-list").onclick = () => this.showTab("list");
     document.getElementById("tab-create").onclick = () => {
@@ -243,10 +265,14 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     document.getElementById("tab-teams").onclick = () => this.showTab("teams");
 
     document.getElementById("save-match").onclick = () => this.saveMatch();
-    document.getElementById("save-and-load-1").onclick = () =>
-      this.saveMatch(1);
-    document.getElementById("save-and-load-2").onclick = () =>
-      this.saveMatch(2);
+    document
+      .getElementById("save-match-buttons")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-load-instance]");
+        if (btn) this.saveMatch(parseInt(btn.dataset.loadInstance, 10));
+      });
+
+    await this._renderInstanceButtons();
 
     document.querySelectorAll(".add-player-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -316,9 +342,11 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
         if (!btn) return;
         const filename = btn.closest("[data-filename]")?.dataset.filename;
         if (!filename) return;
+        if (btn.dataset.act === "load") {
+          this.loadOnServer(parseInt(btn.dataset.instance, 10), filename);
+          return;
+        }
         const actions = {
-          load1: () => this.loadOnServer(1, filename),
-          load2: () => this.loadOnServer(2, filename),
           edit: () => this.editConfig(filename),
           copy: () => this.duplicateConfig(filename),
           delete: () => this.deleteConfig(filename),
@@ -327,10 +355,12 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
       });
 
     // Connected-players roster fill
-    document.getElementById("grab-players-1").onclick = () =>
-      this.grabPlayers(1);
-    document.getElementById("grab-players-2").onclick = () =>
-      this.grabPlayers(2);
+    document
+      .getElementById("grab-players-buttons")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-grab-instance]");
+        if (btn) this.grabPlayers(parseInt(btn.dataset.grabInstance, 10));
+      });
     document
       .getElementById("connected-players-list")
       .addEventListener("click", (e) => {
@@ -343,6 +373,11 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
 
     await this.refreshList();
     await this.refreshTeams();
+  },
+
+  // Pick up servers added/removed elsewhere when navigating back.
+  onShow() {
+    this._renderInstanceButtons().then(() => this.refreshList());
   },
 
   showTab(name) {
@@ -439,8 +474,12 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
               <td class="text-muted" style="font-size:12px">${formatDate(c.modified)}</td>
               <td>
                 <div class="btn-group" data-filename="${this._esc(c.filename)}">
-                  <button class="btn btn-primary btn-sm" data-act="load1">Load S1</button>
-                  <button class="btn btn-primary btn-sm" data-act="load2">Load S2</button>
+                  ${(this._instances || [])
+                    .map(
+                      (inst) =>
+                        `<button class="btn btn-primary btn-sm" data-act="load" data-instance="${inst}">Load S${inst}</button>`,
+                    )
+                    .join("")}
                   <button class="btn btn-secondary btn-sm" data-act="edit">Edit</button>
                   <button class="btn btn-secondary btn-sm" data-act="copy" title="Open a copy in the match builder — same settings, saved as a new file">Copy</button>
                   <button class="btn btn-danger btn-sm" data-act="delete">Del</button>

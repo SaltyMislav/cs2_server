@@ -13,10 +13,7 @@ registerPage('scoreboard', {
         <p>Real-time match scores from your servers</p>
       </div>
 
-      <div class="tabs">
-        <button class="tab active" data-instance="1">Server 1</button>
-        <button class="tab" data-instance="2">Server 2</button>
-      </div>
+      <div class="tabs"></div>
 
       <div class="card">
         <div id="scoreboard-content">
@@ -38,16 +35,19 @@ registerPage('scoreboard', {
     `;
   },
 
-  async init() {
-    const tabs = document.querySelectorAll('[data-page-name="scoreboard"] .tab');
-    tabs.forEach(tab => {
-      tab.addEventListener('click', () => {
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        this._currentInstance = parseInt(tab.dataset.instance);
-        this.refresh();
-      });
+  async _renderTabs() {
+    const active = await renderInstanceTabs('scoreboard', this._currentInstance, (inst) => {
+      this._currentInstance = inst;
+      this.refresh();
     });
+    if (active !== this._currentInstance) {
+      // Previously selected server was removed — fall back to the first one.
+      this._currentInstance = active;
+    }
+  },
+
+  async init() {
+    await this._renderTabs();
 
     document.getElementById('clear-events').onclick = () => {
       document.getElementById('webhook-events').innerHTML = '<div class="empty-state"><p>No events</p></div>';
@@ -72,7 +72,7 @@ registerPage('scoreboard', {
     if (!this._interval) {
       this._interval = setInterval(() => this.refresh(), 10000);
     }
-    this.refresh();
+    this._renderTabs().then(() => this.refresh());
   },
 
   // Called by the SPA router when navigating away from this page

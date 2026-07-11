@@ -175,7 +175,7 @@ class Installer extends EventEmitter {
     return () => clearInterval(timer);
   }
 
-  async installPlugins({ serverDir, versions }) {
+  async installPlugins({ serverDir, versions, repoDir }) {
     this._checkCancel();
     const csgoDir = path.join(serverDir, 'game', 'csgo');
     if (!fs.existsSync(csgoDir)) {
@@ -216,8 +216,17 @@ class Installer extends EventEmitter {
 
     this.repatchGameinfo({ serverDir });
 
-    for (const sub of ['demos/server1', 'demos/server2', 'logs/server1', 'logs/server2']) {
-      fs.mkdirSync(path.join(csgoDir, sub), { recursive: true });
+    // One demos/ and logs/ folder per configured instance (default pair when
+    // config.json is missing or has none).
+    let instanceIds = ['1', '2'];
+    try {
+      const inst = JSON.parse(fs.readFileSync(path.join(repoDir, 'config.json'), 'utf8')).instances;
+      const ids = Object.keys(inst || {});
+      if (ids.length) instanceIds = ids;
+    } catch { /* default pair */ }
+    for (const id of instanceIds) {
+      fs.mkdirSync(path.join(csgoDir, 'demos', `server${id}`), { recursive: true });
+      fs.mkdirSync(path.join(csgoDir, 'logs', `server${id}`), { recursive: true });
     }
     this.log('Demo/log directories ready.');
   }

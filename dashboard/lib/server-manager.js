@@ -48,6 +48,12 @@ class ServerManager {
     // Deploy repo configs to server directory before starting
     this._deployConfigs(serverDir);
 
+    // Instances added after install still need their demo/log folders
+    // (MatchZy records demos into demos/serverN, the Demos page reads it).
+    for (const sub of ['demos', 'logs']) {
+      fs.mkdirSync(path.join(serverDir, 'game', 'csgo', sub, `server${instance}`), { recursive: true });
+    }
+
     const args = [
       '-dedicated',
       '-console',
@@ -140,7 +146,7 @@ class ServerManager {
 
   /**
    * Deploy cfg/, addons/, and get5/ to the server's game/csgo/ directory.
-   * Also generates admins_simple.ini from config.json admins list.
+   * Also regenerates the admin files from config.json's admins list.
    */
   _deployConfigs(serverDir) {
     const csgoDir = path.join(serverDir, 'game', 'csgo');
@@ -152,31 +158,67 @@ class ServerManager {
     // Deploy get5/ match configs — user data (matches, teams)
     this._copyDirRecursive(path.join(paths.dataDir(), 'get5'), path.join(csgoDir, 'get5'));
 
-    // Generate admins_simple.ini from config.json
-    this._generateAdminsIni(csgoDir);
+    this._deployAdmins(csgoDir);
   }
 
   /**
-   * Generate admins_simple.ini from config.json admins list.
+   * Regenerate the admin files from config.json's admins array without a full
+   * config deploy — used when admins are edited in the dashboard.
    */
-  _generateAdminsIni(csgoDir) {
-    const fileConfig = loadServerConfig();
-    const admins = fileConfig.admins;
-    if (!admins || !admins.length) return;
+  deployAdmins(serverDir) {
+    this._deployAdmins(path.join(serverDir, 'game', 'csgo'));
+  }
 
-    const lines = [
-      '// Auto-generated from config.json — do not edit directly',
-      ''
-    ];
+  /**
+   * Generate all runtime admin files from config.json's admins list, matching
+   * scripts/deploy_config.ps1: MatchZy admins.json + whitelist.cfg,
+   * CounterStrikeSharp admins.json, and the legacy admins_simple.ini.
+   * config.json is the source of truth; these files are regenerated each time.
+   */
+  _deployAdmins(csgoDir) {
+    const fileConfig = loadServerConfig();
+    const sidRe = /^7656119[89]\d{9}$/;
+    const admins = (fileConfig.admins || []).filter(a => a && sidRe.test(String(a.steamId || '')));
+    if (!admins.length) return;
+
+    const matchzyDir = path.join(csgoDir, 'cfg', 'MatchZy');
+    const cssConfigsDir = path.join(csgoDir, 'addons', 'counterstrikesharp', 'configs');
+    const smConfigsDir = path.join(csgoDir, 'addons', 'sourcemod', 'configs');
+    for (const dir of [matchzyDir, cssConfigsDir, smConfigsDir]) {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    }
+
+    // MatchZy only distinguishes root from generic admin.
+    const cssFlag = (a) => (String(a.flags || '').includes('z') ? '@css/root' : '@css/generic');
+
+    // MatchZy admins.json: { "<steamid64>": "<css-flag>" }
+    const matchzyAdmins = {};
+    for (const a of admins) matchzyAdmins[a.steamId] = cssFlag(a);
+    fs.writeFileSync(path.join(matchzyDir, 'admins.json'), JSON.stringify(matchzyAdmins, null, 2) + '\n', 'utf8');
+
+    // MatchZy whitelist.cfg: one SteamID per line
+    fs.writeFileSync(path.join(matchzyDir, 'whitelist.cfg'), admins.map(a => a.steamId).join('\n') + '\n', 'utf8');
+
+    // CounterStrikeSharp admins.json: { "<name>": { identity, immunity, flags } }
+    const cssAdmins = {};
+    admins.forEach((a, i) => {
+      const key = a.comment ? `${a.comment} [${a.steamId}]` : `Admin${i + 1} [${a.steamId}]`;
+      cssAdmins[key] = {
+        identity: a.steamId,
+        immunity: parseInt(a.immunity, 10) || 0,
+        flags: [cssFlag(a)]
+      };
+    });
+    fs.writeFileSync(path.join(cssConfigsDir, 'admins.json'), JSON.stringify(cssAdmins, null, 2) + '\n', 'utf8');
+
+    // Legacy admins_simple.ini (SourceMod-style, kept for compatibility)
+    const lines = ['// Auto-generated from config.json — do not edit directly', ''];
     for (const admin of admins) {
       const comment = admin.comment ? `    // ${admin.comment}` : '';
       lines.push(`"${admin.steamId}" "${admin.immunity || 0}:${admin.flags || 'z'}"${comment}`);
     }
     lines.push('');
-
-    const adminsDir = path.join(csgoDir, 'addons', 'sourcemod', 'configs');
-    if (!fs.existsSync(adminsDir)) fs.mkdirSync(adminsDir, { recursive: true });
-    fs.writeFileSync(path.join(adminsDir, 'admins_simple.ini'), lines.join('\n'), 'utf8');
+    fs.writeFileSync(path.join(smConfigsDir, 'admins_simple.ini'), lines.join('\n'), 'utf8');
   }
 
   /**

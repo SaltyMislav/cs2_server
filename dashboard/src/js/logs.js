@@ -13,10 +13,7 @@ registerPage('logs', {
         <p>Real-time server log output</p>
       </div>
 
-      <div class="tabs">
-        <button class="tab active" data-instance="1">Server 1</button>
-        <button class="tab" data-instance="2">Server 2</button>
-      </div>
+      <div class="tabs"></div>
 
       <div class="card">
         <div class="flex-between mb-8">
@@ -34,18 +31,22 @@ registerPage('logs', {
     `;
   },
 
-  async init() {
-    const tabs = document.querySelectorAll('[data-page-name="logs"] .tab');
-    tabs.forEach(tab => {
-      tab.addEventListener('click', async () => {
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        await window.api.logs.stop(this._currentInstance);
-        this._currentInstance = parseInt(tab.dataset.instance);
-        this.clearOutput();
-        await this.startWatching(true);
-      });
+  async _renderTabs() {
+    const active = await renderInstanceTabs('logs', this._currentInstance, async (inst) => {
+      await window.api.logs.stop(this._currentInstance);
+      this._currentInstance = inst;
+      this.clearOutput();
+      await this.startWatching(true);
     });
+    if (active !== this._currentInstance) {
+      // Previously selected server was removed — fall back to the first one.
+      this._currentInstance = active;
+      this.clearOutput();
+    }
+  },
+
+  async init() {
+    await this._renderTabs();
 
     document.getElementById('start-logs').onclick = () => this.startWatching();
     document.getElementById('stop-logs').onclick = () => this.stopWatching();
@@ -67,7 +68,7 @@ registerPage('logs', {
   },
 
   onShow() {
-    this.startWatching(true);
+    this._renderTabs().then(() => this.startWatching(true));
   },
 
   onHide() {

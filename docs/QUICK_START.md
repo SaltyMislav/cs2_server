@@ -155,14 +155,14 @@ connect <server_ip>:<port>        // Use ports from your config.json
 connect <server_ip>:<tvPort>      // Use TV ports from your config.json
 ```
 
-## Running 2 Servers Simultaneously
+## Running Multiple Servers Simultaneously
 
-This setup supports running 2 independent matches at the same time. Ports for each instance are configured in `config.json` under `instances`.
+This setup supports running any number of independent matches at the same time. Ports for each instance are configured in `config.json` under `instances`; click **＋ Add Server** on the dashboard's Servers or Settings page to add more (each gets non-colliding default ports).
 
 From the dashboard:
-1. **Servers** page > click **Start Both**
+1. **Servers** page > click **Start All** (or Start on individual servers)
 2. Load different matches on each server from the **Matches** page
-3. Monitor both from **Scoreboard** (switch tabs between Server 1 and Server 2)
+3. Monitor them from **Scoreboard** (switch between server tabs)
 
 The dashboard RCON console, log viewer, and demo browser all have tabs to switch between servers.
 

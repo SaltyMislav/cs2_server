@@ -147,10 +147,20 @@ if (Test-Path $repoGet5) {
 # =============================================================================
 # Create Required Directories
 # =============================================================================
-New-Item -ItemType Directory -Force -Path "$csgoDir\demos\server1" | Out-Null
-New-Item -ItemType Directory -Force -Path "$csgoDir\demos\server2" | Out-Null
-New-Item -ItemType Directory -Force -Path "$csgoDir\logs\server1" | Out-Null
-New-Item -ItemType Directory -Force -Path "$csgoDir\logs\server2" | Out-Null
+# One demos/ and logs/ folder per instance configured in config.json
+$instanceIds = @("1", "2")
+$configJsonPath = Join-Path $RepoDir "config.json"
+if (Test-Path $configJsonPath) {
+    try {
+        $cfgJson = Get-Content $configJsonPath -Raw | ConvertFrom-Json
+        $ids = @($cfgJson.instances.PSObject.Properties.Name)
+        if ($ids.Count -gt 0) { $instanceIds = $ids }
+    } catch { }
+}
+foreach ($id in $instanceIds) {
+    New-Item -ItemType Directory -Force -Path "$csgoDir\demos\server$id" | Out-Null
+    New-Item -ItemType Directory -Force -Path "$csgoDir\logs\server$id" | Out-Null
+}
 
 # =============================================================================
 # Summary
@@ -171,6 +181,6 @@ Write-Host ""
 Write-Host "  Next steps:"
 Write-Host "  1. Edit config.json with your server settings (passwords, ports, etc.)"
 Write-Host "  2. Launch the dashboard: cd dashboard && npm start"
-Write-Host "  3. Start Server 1 from the Servers tab"
+Write-Host "  3. Start a server from the Servers tab"
 Write-Host "  4. Connect RCON and load a match"
 Write-Host ""
