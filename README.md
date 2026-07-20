@@ -16,7 +16,8 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
 - **Map Veto** - Automated veto system via MatchZy
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
-- **Live Scoreboard** - Real-time scores via RCON polling and webhook events, with team check-in chips (expected roster vs connected)
+- **Live Scoreboard** - Real-time scores pushed straight from match events (RCON polling as fallback), with team check-in chips (expected roster vs connected)
+- **Match History** - Every series recorded round by round: scores, round strip, veto sequence, pauses, CSV export
 - **RCON Console** - Send commands to any server from the dashboard
 - **Pause System** - Tactical timeouts (4 per team, 30s) + admin technical pauses
 - **Round Replay** - Every round is backed up automatically; replay any past round of any match from the dashboard
@@ -85,6 +86,12 @@ git push origin v1.1.1
 ```
 
 ## Changelog
+
+### v1.7.0
+
+- **Match History page** — every series with live events enabled is recorded to a per-match event log and shown on the new History page: series list with map scores, a per-map round strip (CT/T colored, pause markers where they happened), the full veto sequence, links to that match's demos and round backups, and a round-by-round CSV export. In-progress matches appear alongside finished ones.
+- **Typed event pipeline** — MatchZy events are now normalised by a typed dispatcher that folds them into a per-server live snapshot; the scoreboard and server cards update the moment a round ends instead of waiting for the next RCON poll.
+- **Tray + single instance** — the dashboard now lives in the system tray (per-server status in the tray menu); closing the window hides it while servers, log watchers, and the event receiver keep running — only Quit actually exits. A second launch focuses the existing window instead of fighting over ports. The window also remembers its size and position.
 
 ### v1.6.0
 

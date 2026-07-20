@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const paths = require('./lib/paths');
@@ -18,6 +18,8 @@ const BackupManager = require('./lib/backup-manager');
 const SystemMonitor = require('./lib/system-monitor');
 const WebhookServer = require('./lib/webhook-server');
 const Notifier = require('./lib/notifier');
+const EventDispatcher = require('./lib/event-dispatcher');
+const HistoryStore = require('./lib/history-store');
 
 const crypto = require('crypto');
 const { execSync: execSyncMain } = require('child_process');
@@ -51,6 +53,25 @@ function findListeningHost(port) {
 }
 
 let mainWindow;
+let tray = null;
+let isQuitting = false;
+
+// Only one dashboard may run: two instances would fight over the webhook
+// port, server PIDs, and config.json. A second launch just focuses the
+// existing window (which may be hidden in the tray).
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
 paths.ensureSeeded(); // packaged builds: create userData config.json + get5/ on first run
 const config = new ConfigStore();
 const serverManager = new ServerManager(config);
@@ -122,20 +143,54 @@ const notifier = new Notifier({
     }
   }
 });
-webhookServer.on('event', (event) => notifier.handleEvent(event));
+// Typed event pipeline: every incoming event is normalised by the dispatcher,
+// folded into a per-instance live snapshot, persisted, forwarded, and pushed
+// to the renderer — one place instead of scattered .on('event') handlers.
+const dispatcher = new EventDispatcher();
+const historyStore = new HistoryStore(paths.dataDir());
 
-// Persist every event as JSONL so match history survives app restarts
-// (the in-memory ring only holds the last 200).
 webhookServer.on('event', (event) => {
+  const typed = dispatcher.dispatch(event) || event;
+
+  notifier.handleEvent(typed);
+
+  // Global JSONL log (the in-memory ring only holds the last 200) plus the
+  // per-match history file the History page reads.
   try {
-    fs.appendFileSync(path.join(paths.dataDir(), 'webhook-events.jsonl'), JSON.stringify(event) + '\n', 'utf8');
+    fs.appendFileSync(path.join(paths.dataDir(), 'webhook-events.jsonl'), JSON.stringify(typed) + '\n', 'utf8');
   } catch { /* history is best effort */ }
+  historyStore.append(typed);
+  // The series is over — fold its (now complete) event log into a stored
+  // summary. Must run after append() so the fold includes this event.
+  if (typed.type === 'series_end' && typed.matchid != null) {
+    historyStore.writeSummary(typed.matchid);
+  }
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    // Raw feed (Scoreboard/Webhooks event lists)…
+    mainWindow.webContents.send('webhook:event', typed);
+    // …and the typed push that drives score/phase updates without RCON.
+    if (typed.instance != null) {
+      mainWindow.webContents.send('match:event', {
+        instance: typed.instance,
+        event: typed,
+        live: dispatcher.liveState(typed.instance)
+      });
+    }
+  }
 });
 
 function createWindow() {
+  // Reopen where the user left the window last time (runtime state, not
+  // config.json). Ignored when the saved position is nonsense (e.g. a
+  // disconnected second monitor) — Electron clamps size, and maximize state
+  // is restored explicitly below.
+  const saved = config.get('windowBounds') || {};
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
+    width: saved.width || 1400,
+    height: saved.height || 900,
+    x: Number.isFinite(saved.x) ? saved.x : undefined,
+    y: Number.isFinite(saved.y) ? saved.y : undefined,
     minWidth: 1100,
     minHeight: 700,
     title: 'CS2 Tournament Dashboard',
@@ -147,13 +202,84 @@ function createWindow() {
       nodeIntegration: false
     }
   });
+  if (saved.maximized) mainWindow.maximize();
 
   mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
   mainWindow.setMenuBarVisibility(false);
 
+  // Closing the window keeps the dashboard (and its servers, watchers, and
+  // event receiver) alive in the tray; only Quit — tray menu or app menu —
+  // actually exits.
+  mainWindow.on('close', (e) => {
+    saveWindowBounds();
+    if (!isQuitting) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
+  });
+
   if (process.argv.includes('--dev')) {
     mainWindow.webContents.openDevTools();
   }
+}
+
+function saveWindowBounds() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    const maximized = mainWindow.isMaximized();
+    // getBounds() while maximized reports the work area; keep the last
+    // normal bounds instead so un-maximizing later looks right.
+    const bounds = maximized ? mainWindow.getNormalBounds() : mainWindow.getBounds();
+    config.set('windowBounds', { ...bounds, maximized });
+  } catch { /* cosmetic */ }
+}
+
+// =============================================================================
+// Tray. The dashboard is a long-running operator tool — it lives in the tray
+// with per-server status, and the window is just a view onto it.
+// =============================================================================
+function showMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+}
+
+async function refreshTrayMenu() {
+  if (!tray) return;
+  const items = [
+    { label: 'Open Dashboard', click: showMainWindow },
+    { type: 'separator' }
+  ];
+  try {
+    for (const inst of config.listInstances()) {
+      const status = await serverManager.getStatus(inst);
+      items.push({
+        label: `Server ${inst}: ${status.running ? 'Running' : 'Stopped'}`,
+        enabled: false
+      });
+    }
+    items.push({ type: 'separator' });
+  } catch { /* config briefly unreadable — menu still has Open/Quit */ }
+  items.push({ label: 'Quit', click: () => app.quit() });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+function createTray() {
+  // Windows tray wants an .ico; icon.png is the fallback for dev setups
+  // that predate the generated .ico.
+  const icoPath = path.join(__dirname, 'assets', 'icon.ico');
+  const iconPath = fs.existsSync(icoPath) ? icoPath : path.join(__dirname, 'assets', 'icon.png');
+  try {
+    tray = new Tray(iconPath);
+  } catch {
+    return; // no tray (e.g. headless test run) — close will still hide
+  }
+  tray.setToolTip('CS2 Tournament Dashboard');
+  tray.on('click', showMainWindow);
+  refreshTrayMenu();
+  setInterval(refreshTrayMenu, 15000);
 }
 
 // =============================================================================
@@ -185,7 +311,9 @@ if (app.isPackaged && !isPortableBuild) {
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return; // this process is about to quit
   createWindow();
+  createTray();
   // Check shortly after launch so a failed update check never delays startup.
   if (autoUpdater) {
     setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 3000);
@@ -198,13 +326,25 @@ app.whenReady().then(() => {
     });
   }
 });
-app.on('window-all-closed', () => {
-  // Cleanup
+
+// Cleanup happens on explicit Quit (tray menu / updater restart), not on
+// window close — closing just hides to the tray and everything keeps running.
+app.on('before-quit', () => {
+  isQuitting = true;
   Object.values(rconClients).forEach(c => c && c.disconnect());
   Object.values(logWatchers).forEach(w => w && w.stop());
   webhookServer.stop();
   systemMonitor.stop();
   installer.cancel();
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+});
+
+app.on('window-all-closed', () => {
+  // Reached only while quitting (close is otherwise intercepted to hide);
+  // let the quit finish.
   app.quit();
 });
 
@@ -470,6 +610,14 @@ ipcMain.handle('match:getLoadedAll', async () => {
       if (live.matchid != null && String(live.matchid) !== String(entry.matchid)) {
         entry.mismatch = true;
         entry.liveMatchid = live.matchid;
+      }
+    } else if (entry && !live) {
+      // RCON unavailable — fall back to the event-derived snapshot.
+      const ev = dispatcher.liveState(inst);
+      if (ev && String(ev.matchid) === String(entry.matchid)) {
+        if (ev.phase) entry.phase = ev.phase;
+        if (ev.team1Score != null) entry.team1Score = ev.team1Score;
+        if (ev.team2Score != null) entry.team2Score = ev.team2Score;
       }
     } else if (!entry && live && live.matchid != null) {
       // Match was loaded outside the dashboard — show what we can probe.
@@ -846,11 +994,15 @@ ipcMain.handle('webhook:sendTest', async () => {
   return notifier.sendTest();
 });
 
-// Forward webhook events to renderer
-webhookServer.on('event', (event) => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('webhook:event', event);
-  }
+// =============================================================================
+// IPC Handlers - Match history
+// =============================================================================
+ipcMain.handle('history:list', () => {
+  return historyStore.list();
+});
+
+ipcMain.handle('history:load', (_, matchid) => {
+  return historyStore.load(matchid);
 });
 
 // =============================================================================
