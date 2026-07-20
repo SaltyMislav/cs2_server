@@ -938,8 +938,10 @@ function resolveMapPool() {
   return MapPool.resolve({
     dataDir: paths.dataDir(),
     serverDir: config.get('serverDir'),
-    getStored: () => config.get('lastActiveDuty'),
-    setStored: (maps) => config.set('lastActiveDuty', maps)
+    // lastActiveDuty is the pre-wingman key (a bare array) — read it as a
+    // seed on first run after update, write the new both-pools shape.
+    getStored: () => config.get('lastMapPools') || config.get('lastActiveDuty'),
+    setStored: (pools) => config.set('lastMapPools', pools)
   });
 }
 
@@ -961,11 +963,15 @@ ipcMain.handle('mapPool:save', async (_, settings) => {
 // =============================================================================
 ipcMain.handle('rounds:generate', async (_, opts) => {
   try {
-    // Generated configs follow the configured map pool (Active Duty or the
-    // user's custom list) unless the caller supplied one explicitly.
+    // Generated configs follow the configured map pool for the chosen
+    // gamemode (Active Duty / Wingman, or the user's custom list) unless
+    // the caller supplied one explicitly.
     const withPool = { ...(opts || {}) };
     if (!Array.isArray(withPool.mapPool)) {
-      withPool.mapPool = (await resolveMapPool()).effective;
+      const resolved = await resolveMapPool();
+      withPool.mapPool = withPool.format === 'wingman'
+        ? resolved.effectiveWingman
+        : resolved.effective;
     }
     const result = RoundGenerator.generate(paths.dataDir(), withPool);
     // Optional distribution: spread the new configs across the given

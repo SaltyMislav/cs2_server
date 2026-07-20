@@ -23,9 +23,9 @@ const FORMATS = {
 };
 
 // Used only when the caller's pool is missing or smaller than the format
-// needs — normally main resolves the configured pool (Active Duty or custom)
-// and passes it in.
-const DEFAULT_MAP_POOL = MapPool.FALLBACK_ACTIVE;
+// needs — normally main resolves the configured pool for the chosen gamemode
+// (Active Duty / Wingman, or custom) and passes it in.
+const defaultMapPool = (fmt) => fmt.wingman ? MapPool.FALLBACK_WINGMAN : MapPool.FALLBACK_ACTIVE;
 
 class RoundGenerator {
   /** Pair an ordered team list. Returns [[a,b], …]; throws on bad input. */
@@ -102,7 +102,7 @@ class RoundGenerator {
     const fmt = FORMATS[String(opts.format)] || FORMATS['3'];
     const mapPool = Array.isArray(opts.mapPool) && opts.mapPool.length >= fmt.numMaps
       ? opts.mapPool
-      : DEFAULT_MAP_POOL;
+      : defaultMapPool(fmt);
     const teams = Array.isArray(opts.teams) ? opts.teams.filter(t => t && t.name) : [];
     const pairs = RoundGenerator.pair(teams, opts.pairing || 'manual');
 
@@ -136,4 +136,3 @@ class RoundGenerator {
 
 module.exports = RoundGenerator;
 module.exports.FORMATS = FORMATS;
-module.exports.DEFAULT_MAP_POOL = DEFAULT_MAP_POOL;

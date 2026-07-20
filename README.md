@@ -15,7 +15,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Match Formats** - Bo1, Bo3, Bo5, and Wingman (2v2)
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
 - **Map Veto** - Automated veto system via MatchZy
-- **Map Pool** - Auto-follows CS2's Active Duty pool as Valve rotates it, or set a custom list (workshop maps supported)
+- **Map Pool** - Auto-follows CS2's official rotations as Valve updates them — Active Duty for 5v5, the 2v2 rotation for Wingman — or set a custom list (workshop maps supported)
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
 - **Match-Day Orchestration** - Generate a whole round of matches from the team library (manual/seeded/round-robin), queue them per server, batch-start the round, auto-advance between series
 - **Live Scoreboard** - Real-time scores pushed straight from match events (RCON polling as fallback), with team check-in chips (expected roster vs connected)

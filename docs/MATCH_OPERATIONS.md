@@ -35,7 +35,7 @@ Create a JSON file in the `get5/` folder following this structure:
   "skip_veto": false,
   "veto_first": "team1",
   "side_type": "knife",
-  "map_pool": ["de_ancient", "de_anubis", "de_dust2", "de_inferno", "de_mirage", "de_nuke", "de_overpass"],
+  "map_pool": ["de_ancient", "de_anubis", "de_cache", "de_dust2", "de_inferno", "de_mirage", "de_nuke"],
   "team1": {
     "name": "Team Alpha",
     "tag": "ALPHA",

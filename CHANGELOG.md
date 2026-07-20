@@ -2,6 +2,12 @@
 
 All notable changes to the CS2 Tournament Server dashboard and configs.
 
+## v2.0.1
+
+- **Fixed the auto-followed Active Duty pool showing an outdated map list** — the `mg_active` mapgroup in CS2's gamemodes.txt is no longer maintained by Valve (it still lists Train, Overpass, and Vertigo together), so the dashboard was faithfully mirroring a stale group. The pool is now derived from the parts of the file Valve does keep current — the competitive template intersected with each map's `grouptype "active"` tag — which yields the real Season 5 pool (Ancient, Anubis, Cache, Dust2, Inferno, Mirage, Nuke). Also refreshed the built-in offline fallback, the New Match form's reset/edit map lists (these now render from the resolved pool instead of a hardcoded copy), the RCON quick-map buttons, and the docs.
+- **Map pool follows the selected gamemode** — choosing Wingman (2v2) in the match builder or round generator now offers CS2's Wingman rotation (from the same auto-followed sources) instead of the 5v5 Active Duty pool; switching the Format re-renders the map checkboxes accordingly. Settings → Map Pool shows both rotations; a custom list still applies to every gamemode.
+- **RCON quick map buttons follow the server's running mode** — the Maps row on the RCON page is now generated from the configured pool instead of a hardcoded list, and it asks the selected server which mode it is running (`game_type`/`game_mode`): a server in Wingman gets the 2v2 rotation, anything else (or an unreachable server) gets the 5v5 pool. A label next to the row shows which pool is displayed, and the buttons re-probe on tab switch and when returning to the page.
+
 ## v2.0.0
 
 - **Real player stats** — the Stats page now computes full stats from recorded match events (no database needed): per-map and whole-series tables with K/D/A, +/-, K/D, ADR, HS%, KAST, first kills/deaths, trade kills, multi-kills, clutches (1vX), utility damage, enemies flashed, MVPs, and HLTV-1.0 rating. Click any player for their cross-match record. CSV export included. Works for every match with live events enabled — including unfinished maps (stats as of the last completed round).
