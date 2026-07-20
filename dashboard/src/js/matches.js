@@ -291,7 +291,10 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
       .addEventListener("input", () => this.syncCoachVisibility());
     document
       .getElementById("match-format")
-      .addEventListener("change", () => this.syncFormatHint());
+      .addEventListener("change", () => {
+        this.syncFormatHint();
+        this.refreshMapPool(); // 5v5 and wingman use different pools
+      });
 
     // Team library
     document.getElementById("new-team-btn").onclick = () =>
@@ -388,23 +391,33 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     this.refreshMapPool(); // pool mode/list may have changed in Settings
   },
 
-  // Render the builder's map checkboxes from the configured pool (Active
-  // Duty auto-follow or the user's custom list). Previously checked maps
+  // Render the builder's map checkboxes from the configured pool for the
+  // selected format's gamemode (Active Duty for 5v5, the Wingman rotation
+  // for 2v2, or the user's custom list for both). Previously checked maps
   // stay checked across refreshes; new maps default to checked.
   async refreshMapPool() {
     const container = document.getElementById("map-pool");
     if (!container) return;
-    const prior = {};
-    container.querySelectorAll("input[type=checkbox]").forEach((c) => {
-      prior[c.value] = c.checked;
-    });
     let pool;
     try {
       pool = await window.api.mapPool.get();
     } catch {
       return; // keep whatever is rendered
     }
-    container.innerHTML = pool.effective
+    this._pools = pool;
+    const fmtSel = document.getElementById("match-format");
+    const wingman = !!(fmtSel && this.parseFormat(fmtSel.value).wingman);
+    const list = wingman ? pool.effectiveWingman : pool.effective;
+    // Keep checkbox state across refreshes of the same gamemode's pool;
+    // a gamemode switch renders the other pool fresh (all checked).
+    const prior = {};
+    if (wingman === this._poolWingman) {
+      container.querySelectorAll("input[type=checkbox]").forEach((c) => {
+        prior[c.value] = c.checked;
+      });
+    }
+    this._poolWingman = wingman;
+    container.innerHTML = list
       .map((m) => `
         <label class="map-checkbox">
           <input type="checkbox" value="${this._esc(m)}"${prior[m] === false ? "" : " checked"}>
@@ -415,7 +428,9 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     if (sourceEl) {
       sourceEl.textContent = pool.mode === "custom"
         ? " — custom list (Settings → Map Pool)"
-        : ` — CS2 Active Duty, ${pool.source}`;
+        : wingman
+          ? ` — CS2 Wingman pool, ${pool.wingmanSource}`
+          : ` — CS2 Active Duty, ${pool.source}`;
     }
   },
 
@@ -1184,15 +1199,9 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     this.syncCoachVisibility();
     this.syncFormatHint();
 
-    const knownMaps = [
-      "de_ancient",
-      "de_anubis",
-      "de_dust2",
-      "de_inferno",
-      "de_mirage",
-      "de_nuke",
-      "de_overpass",
-    ];
+    const knownMaps = this._pools
+      ? (data.wingman ? this._pools.effectiveWingman : this._pools.effective)
+      : [];
     // MatchZy 0.15+ uses `maplist`. Fall back to `map_pool` for legacy files.
     const pool =
       Array.isArray(data.maplist) && data.maplist.length
@@ -1201,6 +1210,7 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
           ? data.map_pool
           : [];
     const allMaps = Array.from(new Set([...knownMaps, ...pool]));
+    this._poolWingman = !!data.wingman; // grid now shows this gamemode's pool
     document.getElementById("map-pool").innerHTML = allMaps
       .map(
         (m) => `
@@ -1260,15 +1270,10 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
     this.syncCoachVisibility();
     this.syncFormatHint();
 
-    document.getElementById("map-pool").innerHTML = `
-      <label class="map-checkbox"><input type="checkbox" value="de_ancient" checked><span>de_ancient</span></label>
-      <label class="map-checkbox"><input type="checkbox" value="de_anubis" checked><span>de_anubis</span></label>
-      <label class="map-checkbox"><input type="checkbox" value="de_dust2" checked><span>de_dust2</span></label>
-      <label class="map-checkbox"><input type="checkbox" value="de_inferno" checked><span>de_inferno</span></label>
-      <label class="map-checkbox"><input type="checkbox" value="de_mirage" checked><span>de_mirage</span></label>
-      <label class="map-checkbox"><input type="checkbox" value="de_nuke" checked><span>de_nuke</span></label>
-      <label class="map-checkbox"><input type="checkbox" value="de_overpass" checked><span>de_overpass</span></label>
-    `;
+    // Clear so refreshMapPool re-renders the configured pool with every
+    // map back in its default checked state.
+    document.getElementById("map-pool").innerHTML = "";
+    this.refreshMapPool();
 
     ["team1", "team2"].forEach((prefix) => {
       document.getElementById(`${prefix}-name`).value = "";

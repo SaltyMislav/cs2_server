@@ -96,7 +96,10 @@ registerPage('settings', {
           official competitive pool — it updates automatically when Valve rotates maps.
         </p>
         <div id="mappool-active-view">
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Active Duty (5v5)</div>
           <div class="map-pool-grid" id="mappool-active-list"></div>
+          <div style="font-size:12px;color:var(--text-muted);margin:10px 0 4px">Wingman (2v2)</div>
+          <div class="map-pool-grid" id="mappool-wingman-list"></div>
         </div>
         <div id="mappool-custom-view" class="hidden">
           <div class="map-pool-grid" id="mappool-custom-list"></div>
@@ -470,9 +473,12 @@ registerPage('settings', {
     document.getElementById('mappool-active-list').innerHTML = p.active
       .map(m => `<label class="map-checkbox" title="from ${escapeHtml(p.source)}"><input type="checkbox" checked disabled><span>${escapeHtml(m)}</span></label>`)
       .join('');
+    document.getElementById('mappool-wingman-list').innerHTML = (p.wingman || [])
+      .map(m => `<label class="map-checkbox" title="from ${escapeHtml(p.wingmanSource || p.source)}"><input type="checkbox" checked disabled><span>${escapeHtml(m)}</span></label>`)
+      .join('');
     document.getElementById('mappool-hint').textContent = p.mode === 'custom'
-      ? 'Used by the match builder and the round generator. Uncheck a map to drop it on save; add workshop or reserve maps by name.'
-      : `Used by the match builder and the round generator. Active Duty tracks the official competitive pool (source: ${p.source}) — it updates automatically when Valve rotates maps.`;
+      ? 'Used by the match builder and the round generator for every gamemode. Uncheck a map to drop it on save; add workshop or reserve maps by name.'
+      : `Used by the match builder and the round generator — 5v5 matches use the Active Duty pool, Wingman matches the 2v2 rotation (source: ${p.source}). Both update automatically when Valve rotates maps.`;
 
     // Custom view: current working list, all checked; unchecking drops on save.
     document.getElementById('mappool-custom-list').innerHTML = this._customMaps

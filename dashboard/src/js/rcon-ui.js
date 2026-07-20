@@ -73,16 +73,8 @@ registerPage("rcon", {
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_team2">set team2 name</button>
           <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_asay">admin say</button>
         </div>
-        <h4 style="margin:8px 0 4px;color:var(--text-muted)">Maps</h4>
-        <div class="btn-group" style="flex-wrap: wrap;">
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_dust2">dust2</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_mirage">mirage</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_inferno">inferno</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_nuke">nuke</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_anubis">anubis</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_ancient">ancient</button>
-          <button class="btn btn-secondary btn-sm quick-cmd" data-cmd="css_map de_overpass">overpass</button>
-        </div>
+        <h4 style="margin:8px 0 4px;color:var(--text-muted)">Maps <span id="rcon-maps-mode" style="font-size:11px;font-weight:normal"></span></h4>
+        <div class="btn-group" id="rcon-map-buttons" style="flex-wrap: wrap;"></div>
       </div>
     `;
   },
@@ -153,6 +145,16 @@ registerPage("rcon", {
       });
     });
 
+    // Map buttons are re-rendered per server mode — delegate their clicks.
+    document
+      .getElementById("rcon-map-buttons")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-cmd]");
+        if (!btn) return;
+        document.getElementById("rcon-input").value = btn.dataset.cmd;
+        this.sendCommand();
+      });
+
     // Commands auto-connect; just probe and show the current state.
     await this.checkConnection();
   },
@@ -160,6 +162,7 @@ registerPage("rcon", {
   // Pick up servers added/removed elsewhere when navigating back.
   onShow() {
     this._renderTabs();
+    this.checkConnection(); // also re-probes the mode behind the map buttons
   },
 
   async connect() {
@@ -172,6 +175,7 @@ registerPage("rcon", {
     }
     this._connState[this._currentInstance] = result.success;
     this.setConnected(result.success);
+    this._refreshMapButtons(result.success);
   },
 
   async disconnect() {
@@ -226,11 +230,55 @@ registerPage("rcon", {
 
   _connState: {},
 
+  // Render the quick map buttons from the pool matching the mode the server
+  // is running right now: `game_type 0` + `game_mode 2` is Wingman, anything
+  // else (or an unreachable server) gets the 5v5 pool.
+  async _refreshMapButtons(connected) {
+    const instance = this._currentInstance;
+    const container = document.getElementById("rcon-map-buttons");
+    if (!container) return;
+    let wingman = false;
+    let live = false;
+    if (connected) {
+      try {
+        const res = await window.api.rcon.exec(instance, "game_type; game_mode");
+        const type = /"game_type"\s*=\s*"(\d+)"/.exec(res.response || "");
+        const mode = /"game_mode"\s*=\s*"(\d+)"/.exec(res.response || "");
+        if (res.success && type && mode) {
+          live = true;
+          wingman = type[1] === "0" && mode[1] === "2";
+        }
+      } catch { /* offline — default pool below */ }
+    }
+    let pool;
+    try {
+      pool = await window.api.mapPool.get();
+    } catch {
+      return; // keep whatever is rendered
+    }
+    if (instance !== this._currentInstance) return; // switched tabs mid-probe
+    const list = wingman ? pool.effectiveWingman : pool.effective;
+    // Pool maps are validated as [a-z0-9_]+ upstream — safe to inline.
+    container.innerHTML = list
+      .map((m) => `<button class="btn btn-secondary btn-sm" data-cmd="css_map ${m}">${m.replace(/^(de|cs|ar)_/, "")}</button>`)
+      .join("");
+    const modeEl = document.getElementById("rcon-maps-mode");
+    if (modeEl) {
+      modeEl.textContent = !live
+        ? "— 5v5 pool (server mode unknown)"
+        : wingman
+          ? "— Wingman pool (server is running 2v2)"
+          : "— 5v5 pool (server's current mode)";
+      modeEl.style.color = "var(--text-muted)";
+    }
+  },
+
   async checkConnection() {
     const instance = this._currentInstance;
     const result = await window.api.rcon.exec(instance, "echo test");
     if (instance !== this._currentInstance) return;
     this.setConnected(result.success);
+    this._refreshMapButtons(result.success);
 
     // Log only on state changes so tab switches don't spam the console.
     if (this._connState[instance] !== result.success) {
