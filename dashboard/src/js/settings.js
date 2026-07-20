@@ -85,6 +85,33 @@ registerPage('settings', {
 
       <div class="card">
         <div class="card-header">
+          <h3>Map Pool</h3>
+          <select class="form-select" id="mappool-mode" style="width:320px">
+            <option value="active">Follow CS2 Active Duty (automatic)</option>
+            <option value="custom">Custom list</option>
+          </select>
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px" id="mappool-hint">
+          Used by the match builder and the round generator. Active Duty mode tracks the
+          official competitive pool — it updates automatically when Valve rotates maps.
+        </p>
+        <div id="mappool-active-view">
+          <div class="map-pool-grid" id="mappool-active-list"></div>
+        </div>
+        <div id="mappool-custom-view" class="hidden">
+          <div class="map-pool-grid" id="mappool-custom-list"></div>
+          <div class="flex gap-8 mt-8" style="align-items:center">
+            <input type="text" class="form-input" id="mappool-add-name" placeholder="de_cache or workshop map name" style="width:280px">
+            <button class="btn btn-secondary btn-sm" id="mappool-add">＋ Add Map</button>
+          </div>
+        </div>
+        <div class="btn-group mt-8">
+          <button class="btn btn-primary" id="save-mappool">Save Map Pool</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <h3>Match Rules</h3>
           <select class="form-select" id="rules-preset" style="width:180px" title="Preset — fills the fields below; save to apply">
           </select>
@@ -427,8 +454,84 @@ registerPage('settings', {
     }
   },
 
+  // ---------------------------------------------------------------------------
+  // Map pool
+  // ---------------------------------------------------------------------------
+  _mapPool: null,      // last mapPool:get result
+  _customMaps: [],     // working custom list (checked = kept on save)
+
+  _renderMapPool() {
+    const p = this._mapPool;
+    if (!p) return;
+    document.getElementById('mappool-mode').value = p.mode;
+    document.getElementById('mappool-active-view').classList.toggle('hidden', p.mode !== 'active');
+    document.getElementById('mappool-custom-view').classList.toggle('hidden', p.mode !== 'custom');
+
+    document.getElementById('mappool-active-list').innerHTML = p.active
+      .map(m => `<label class="map-checkbox" title="from ${escapeHtml(p.source)}"><input type="checkbox" checked disabled><span>${escapeHtml(m)}</span></label>`)
+      .join('');
+    document.getElementById('mappool-hint').textContent = p.mode === 'custom'
+      ? 'Used by the match builder and the round generator. Uncheck a map to drop it on save; add workshop or reserve maps by name.'
+      : `Used by the match builder and the round generator. Active Duty tracks the official competitive pool (source: ${p.source}) — it updates automatically when Valve rotates maps.`;
+
+    // Custom view: current working list, all checked; unchecking drops on save.
+    document.getElementById('mappool-custom-list').innerHTML = this._customMaps
+      .map(m => `<label class="map-checkbox"><input type="checkbox" value="${escapeHtml(m)}" checked><span>${escapeHtml(m)}</span></label>`)
+      .join('') || '<span class="text-muted" style="font-size:12px">No maps yet — add some below (the Active Duty list is the usual starting point).</span>';
+  },
+
+  async loadMapPool() {
+    this._mapPool = await window.api.mapPool.get();
+    // Working custom list: saved custom maps, else seed from active for editing.
+    this._customMaps = this._mapPool.custom.length > 0 ? [...this._mapPool.custom] : [...this._mapPool.active];
+    this._renderMapPool();
+  },
+
+  async saveMapPool() {
+    const mode = document.getElementById('mappool-mode').value;
+    const kept = [...document.querySelectorAll('#mappool-custom-list input:checked')].map(c => c.value);
+    const result = await window.api.mapPool.save({ mode, custom: mode === 'custom' ? kept : this._customMaps });
+    if (result.success) {
+      showToast(mode === 'custom'
+        ? `Custom map pool saved (${result.effective.length} maps)`
+        : 'Map pool follows CS2 Active Duty', 'success');
+      this._mapPool = result;
+      this._customMaps = result.custom.length > 0 ? [...result.custom] : [...result.active];
+      this._renderMapPool();
+    } else {
+      showToast(`Save failed: ${result.error}`, 'danger');
+    }
+  },
+
   async init() {
     await this.renderServerCards();
+
+    // Map pool
+    await this.loadMapPool();
+    document.getElementById('save-mappool').onclick = () => this.saveMapPool();
+    document.getElementById('mappool-mode').addEventListener('change', () => {
+      if (this._mapPool) {
+        this._mapPool.mode = document.getElementById('mappool-mode').value;
+        this._renderMapPool();
+      }
+    });
+    document.getElementById('mappool-add').onclick = () => {
+      const input = document.getElementById('mappool-add-name');
+      const name = input.value.trim().toLowerCase();
+      if (!/^[a-z0-9_]{1,64}$/.test(name)) {
+        showToast('Map names are lowercase letters, digits, and underscores (e.g. de_cache)', 'danger');
+        return;
+      }
+      if (this._customMaps.includes(name)) {
+        showToast(`${name} is already in the list`, 'info');
+        return;
+      }
+      // Keep current checkbox states, then append the new map.
+      this._customMaps = [...document.querySelectorAll('#mappool-custom-list input:checked')].map(c => c.value);
+      this._customMaps.push(name);
+      input.value = '';
+      this._renderMapPool();
+    };
 
     // Match rules
     await this.loadRules();
@@ -583,5 +686,6 @@ registerPage('settings', {
     this.renderServerCards();
     this.loadAdmins();
     this.loadRules();
+    this.loadMapPool();
   }
 });

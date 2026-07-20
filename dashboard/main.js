@@ -22,6 +22,7 @@ const EventDispatcher = require('./lib/event-dispatcher');
 const HistoryStore = require('./lib/history-store');
 const RulesManager = require('./lib/rules-manager');
 const RoundGenerator = require('./lib/round-generator');
+const MapPool = require('./lib/map-pool');
 
 const crypto = require('crypto');
 const { execSync: execSyncMain } = require('child_process');
@@ -898,11 +899,42 @@ ipcMain.handle('queue:batchStart', async () => {
 });
 
 // =============================================================================
+// IPC Handlers - Map pool
+// =============================================================================
+function resolveMapPool() {
+  return MapPool.resolve({
+    dataDir: paths.dataDir(),
+    serverDir: config.get('serverDir'),
+    getStored: () => config.get('lastActiveDuty'),
+    setStored: (maps) => config.set('lastActiveDuty', maps)
+  });
+}
+
+ipcMain.handle('mapPool:get', async () => {
+  return resolveMapPool();
+});
+
+ipcMain.handle('mapPool:save', async (_, settings) => {
+  try {
+    MapPool.writeSettings(paths.dataDir(), settings);
+    return { success: true, ...(await resolveMapPool()) };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
 // IPC Handlers - Round generator
 // =============================================================================
 ipcMain.handle('rounds:generate', async (_, opts) => {
   try {
-    const result = RoundGenerator.generate(paths.dataDir(), opts || {});
+    // Generated configs follow the configured map pool (Active Duty or the
+    // user's custom list) unless the caller supplied one explicitly.
+    const withPool = { ...(opts || {}) };
+    if (!Array.isArray(withPool.mapPool)) {
+      withPool.mapPool = (await resolveMapPool()).effective;
+    }
+    const result = RoundGenerator.generate(paths.dataDir(), withPool);
     // Optional distribution: spread the new configs across the given
     // servers' queues round-robin, in pairing order.
     if (opts && Array.isArray(opts.enqueueInstances) && opts.enqueueInstances.length > 0 && result.created.length > 0) {

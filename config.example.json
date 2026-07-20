@@ -10,6 +10,10 @@
     "autoAdvanceQueue": false,
     "tags": "tournament,competitive,matchzy"
   },
+  "mapPool": {
+    "mode": "active",
+    "custom": []
+  },
   "rules": {
     "preset": "custom",
     "tacticalPauses": 4,

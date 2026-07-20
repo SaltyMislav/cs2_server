@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const MatchManager = require('./match-manager');
+const MapPool = require('./map-pool');
 
 // =============================================================================
 // Round generator: turn a list of library teams into one get5 match config
@@ -21,10 +22,10 @@ const FORMATS = {
   'wingman': { numMaps: 1, playersPerTeam: 2, wingman: true, label: 'Wingman' }
 };
 
-const DEFAULT_MAP_POOL = [
-  'de_ancient', 'de_anubis', 'de_dust2', 'de_inferno',
-  'de_mirage', 'de_nuke', 'de_overpass'
-];
+// Used only when the caller's pool is missing or smaller than the format
+// needs — normally main resolves the configured pool (Active Duty or custom)
+// and passes it in.
+const DEFAULT_MAP_POOL = MapPool.FALLBACK_ACTIVE;
 
 class RoundGenerator {
   /** Pair an ordered team list. Returns [[a,b], …]; throws on bad input. */

@@ -160,6 +160,12 @@ contextBridge.exposeInMainWorld('api', {
     generate: (opts) => ipcRenderer.invoke('rounds:generate', opts)
   },
 
+  // Map pool (Active Duty auto-follow or custom list)
+  mapPool: {
+    get: () => ipcRenderer.invoke('mapPool:get'),
+    save: (settings) => ipcRenderer.invoke('mapPool:save', settings)
+  },
+
   // Supervisor (crash watchdog)
   supervisor: {
     restartAndRestore: (instance) => ipcRenderer.invoke('supervisor:restartAndRestore', instance),

@@ -15,6 +15,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Match Formats** - Bo1, Bo3, Bo5, and Wingman (2v2)
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
 - **Map Veto** - Automated veto system via MatchZy
+- **Map Pool** - Auto-follows CS2's Active Duty pool as Valve rotates it, or set a custom list (workshop maps supported)
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
 - **Match-Day Orchestration** - Generate a whole round of matches from the team library (manual/seeded/round-robin), queue them per server, batch-start the round, auto-advance between series
 - **Live Scoreboard** - Real-time scores pushed straight from match events (RCON polling as fallback), with team check-in chips (expected roster vs connected)
@@ -91,6 +92,7 @@ git push origin v1.1.1
 
 ### v1.9.0
 
+- **Map pool follows CS2's competitive pool** — the match builder and round generator now render from a configurable map pool (Settings → Map Pool). Default mode tracks the official Active Duty mapgroup automatically (read from the server's own game files when possible, otherwise from SteamDatabase's live mirror of them, with offline fallbacks), so map rotations by Valve show up without a dashboard update. Or switch to a custom list and add any maps — workshop names included.
 - **Round generator** — pick teams from the library on the Matches page, choose a format and pairing mode (manual, seeded bracket, or round-robin), and one match config per pairing is generated — optionally distributed straight into server queues.
 - **Match queue per server** — queue any config on any server (＋Q buttons on the Matches page, or from the generator). The Servers page shows each queue with reorder/remove controls and a Load Next button; when a series ends you get a one-click "Load next" toast, or enable auto-advance (Settings → Crash Watchdog) to load the next match unattended 20s after the series ends.
 - **Start Round** — one button on the Servers page starts every server that has a queue and no match loaded, waits for each to boot, and loads its first queued match, streaming per-server progress into a console.

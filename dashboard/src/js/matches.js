@@ -87,18 +87,10 @@ registerPage("matches", {
             </div>
           </div>
 
-          <!-- Map Pool -->
+          <!-- Map Pool (rendered from Settings → Map Pool: Active Duty or custom) -->
           <div class="form-group mt-16">
-            <label>Map Pool</label>
-            <div class="map-pool-grid" id="map-pool">
-              <label class="map-checkbox"><input type="checkbox" value="de_ancient" checked><span>de_ancient</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_anubis" checked><span>de_anubis</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_dust2" checked><span>de_dust2</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_inferno" checked><span>de_inferno</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_mirage" checked><span>de_mirage</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_nuke" checked><span>de_nuke</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_overpass" checked><span>de_overpass</span></label>
-            </div>
+            <label>Map Pool <span id="map-pool-source" class="text-muted" style="font-size:11px"></span></label>
+            <div class="map-pool-grid" id="map-pool">Loading…</div>
           </div>
 
           <!-- Connected players -->
@@ -385,6 +377,7 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
 
     this.syncFormatHint();
 
+    await this.refreshMapPool();
     await this.refreshList();
     await this.refreshTeams();
   },
@@ -392,6 +385,38 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
   // Pick up servers added/removed elsewhere when navigating back.
   onShow() {
     this._renderInstanceButtons().then(() => this.refreshList());
+    this.refreshMapPool(); // pool mode/list may have changed in Settings
+  },
+
+  // Render the builder's map checkboxes from the configured pool (Active
+  // Duty auto-follow or the user's custom list). Previously checked maps
+  // stay checked across refreshes; new maps default to checked.
+  async refreshMapPool() {
+    const container = document.getElementById("map-pool");
+    if (!container) return;
+    const prior = {};
+    container.querySelectorAll("input[type=checkbox]").forEach((c) => {
+      prior[c.value] = c.checked;
+    });
+    let pool;
+    try {
+      pool = await window.api.mapPool.get();
+    } catch {
+      return; // keep whatever is rendered
+    }
+    container.innerHTML = pool.effective
+      .map((m) => `
+        <label class="map-checkbox">
+          <input type="checkbox" value="${this._esc(m)}"${prior[m] === false ? "" : " checked"}>
+          <span>${this._esc(m)}</span>
+        </label>`)
+      .join("");
+    const sourceEl = document.getElementById("map-pool-source");
+    if (sourceEl) {
+      sourceEl.textContent = pool.mode === "custom"
+        ? " — custom list (Settings → Map Pool)"
+        : ` — CS2 Active Duty, ${pool.source}`;
+    }
   },
 
   showTab(name) {
