@@ -20,6 +20,7 @@ const WebhookServer = require('./lib/webhook-server');
 const Notifier = require('./lib/notifier');
 const EventDispatcher = require('./lib/event-dispatcher');
 const HistoryStore = require('./lib/history-store');
+const RulesManager = require('./lib/rules-manager');
 
 const crypto = require('crypto');
 const { execSync: execSyncMain } = require('child_process');
@@ -378,6 +379,8 @@ ipcMain.handle('server:start', async (_, instance) => {
   try {
     const pid = await serverManager.start(instance);
     clearLoadedMatch(instance);
+    setDesiredRunning(instance, true);
+    delete crashNotified[instance];
     return { success: true, pid };
   } catch (err) {
     return { success: false, error: err.message };
@@ -386,9 +389,10 @@ ipcMain.handle('server:start', async (_, instance) => {
 
 ipcMain.handle('server:stop', async (_, instance) => {
   try {
-    await serverManager.stop(instance);
+    const res = await gracefulStop(instance);
     clearLoadedMatch(instance);
-    return { success: true };
+    delete crashNotified[instance];
+    return { success: true, graceful: res.graceful };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -425,6 +429,7 @@ ipcMain.handle('instances:remove', async (_, instance) => {
     if (status.running) {
       return { success: false, error: `Server ${instance} is running — stop it before removing` };
     }
+    setDesiredRunning(instance, false);
     if (rconClients[instance]) {
       rconClients[instance].disconnect();
       delete rconClients[instance];
@@ -594,6 +599,143 @@ async function ensureRconConnected(instance) {
     return { success: false, error: `RCON connect failed: ${err.message}` };
   }
 }
+
+// =============================================================================
+// Supervisor. The dashboard remembers which servers are SUPPOSED to be
+// running (desiredRunning, runtime state) and polls actual status; a server
+// that is desired but gone has crashed. The renderer gets a persistent
+// "Restart & restore" toast — or, when server.autoRestart is set in
+// config.json, the restore runs unattended.
+// =============================================================================
+function getDesiredRunning() {
+  return config.get('desiredRunning') || {};
+}
+function setDesiredRunning(instance, desired) {
+  const all = getDesiredRunning();
+  if (desired) all[instance] = true;
+  else delete all[instance];
+  config.set('desiredRunning', all);
+}
+
+// Graceful stop: warn anyone connected, stop the GOTV recording cleanly,
+// ask the server to quit, and only escalate to taskkill if it lingers.
+async function gracefulStop(instance) {
+  setDesiredRunning(instance, false);
+  const status = await serverManager.getStatus(instance);
+  if (!status.running) {
+    await serverManager.stop(instance); // clears the stored PID
+    return { success: true, graceful: false };
+  }
+
+  let graceful = false;
+  const conn = await ensureRconConnected(instance);
+  if (conn.success) {
+    const client = rconClients[instance];
+    try { await client.exec('css_asay Server shutting down in 5 seconds'); } catch { /* no CSS yet */ }
+    try { await client.exec('tv_stoprecord'); } catch { /* not recording */ }
+    await new Promise(r => setTimeout(r, 5000));
+    try {
+      await client.exec('quit');
+      graceful = true;
+    } catch { /* connection may drop as the server dies — that's success too */ graceful = true; }
+    client.disconnect();
+    delete rconClients[instance];
+  }
+
+  // Wait for the process to actually exit (quit takes a moment).
+  if (graceful) {
+    for (let i = 0; i < 10; i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      const s = await serverManager.getStatus(instance);
+      if (!s.running) {
+        config.set(`server${instance}Pid`, 0);
+        return { success: true, graceful: true };
+      }
+    }
+  }
+
+  // RCON unreachable or quit ignored — hard kill.
+  await serverManager.stop(instance);
+  return { success: true, graceful };
+}
+
+// Crash restart: start the server, wait for RCON, reload the match that was
+// on it, and report the newest round backup so the UI can offer a restore.
+async function restartAndRestore(instance) {
+  const match = getLoadedMatches()[instance] || null;
+  try {
+    await serverManager.start(instance);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+  setDesiredRunning(instance, true);
+
+  // CS2 boot: poll RCON up to ~2 minutes.
+  let connected = false;
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    const conn = await ensureRconConnected(instance);
+    if (conn.success) { connected = true; break; }
+  }
+  if (!connected) {
+    return { success: false, error: 'Server started but RCON never came up (2 min). Check the server console.' };
+  }
+
+  let matchReloaded = false;
+  let backup = null;
+  if (match && match.filename && !match.external) {
+    const res = await loadMatchOnInstance(instance, match.filename);
+    matchReloaded = !!res.success;
+    if (matchReloaded) {
+      // The reload got a fresh matchid, but backups belong to the crashed
+      // one — offer the newest round of the OLD match.
+      try {
+        const serverDir = config.get('serverDir');
+        const all = BackupManager.listBackups(serverDir)
+          .filter(b => String(b.matchid) === String(match.matchid));
+        const newest = all
+          .flatMap(b => b.rounds)
+          .sort((a, b) => b.round - a.round)[0];
+        if (newest) backup = { filename: newest.filename, round: newest.round };
+      } catch { /* backups are optional */ }
+    }
+  }
+
+  return { success: true, matchReloaded, match, backup };
+}
+
+// One crash notification per outage — reset when the server is seen running
+// (or deliberately stopped).
+const crashNotified = {};
+setInterval(async () => {
+  let desired;
+  try { desired = getDesiredRunning(); } catch { return; }
+  for (const inst of Object.keys(desired)) {
+    try {
+      const status = await serverManager.getStatus(inst);
+      if (status.running) {
+        delete crashNotified[inst];
+        continue;
+      }
+      if (crashNotified[inst]) continue;
+      crashNotified[inst] = true;
+
+      const match = getLoadedMatches()[inst] || null;
+      if (config.get('autoRestart')) {
+        const result = await restartAndRestore(parseInt(inst, 10));
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('supervisor:autoRestarted', { instance: parseInt(inst, 10), result });
+        }
+      } else if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('supervisor:crash', { instance: parseInt(inst, 10), match });
+      }
+    } catch { /* next tick */ }
+  }
+}, 15000);
+
+ipcMain.handle('supervisor:restartAndRestore', async (_, instance) => {
+  return restartAndRestore(instance);
+});
 
 ipcMain.handle('match:getLoadedAll', async () => {
   const stored = getLoadedMatches();
@@ -809,6 +951,8 @@ ipcMain.handle('match:startServerAndLoad', async (_, instance, filename) => {
     if (!status.running) {
       await serverManager.start(instance);
       clearLoadedMatch(instance);
+      setDesiredRunning(instance, true);
+      delete crashNotified[instance];
     }
 
     // Poll for RCON: up to 40 attempts x 3s (~2 minutes).
@@ -1195,6 +1339,47 @@ ipcMain.handle('admins:save', async (_, admins) => {
       }
     }
     return { success: true, deployed, reloaded };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
+// IPC Handlers - Match rules (managed MatchZy ruleset)
+// =============================================================================
+ipcMain.handle('rules:get', () => {
+  return {
+    rules: RulesManager.readRules(paths.dataDir()),
+    presets: Object.fromEntries(
+      Object.entries(RulesManager.PRESETS).map(([id, p]) => [id, { label: p.label, values: p.values }])
+    )
+  };
+});
+
+ipcMain.handle('rules:save', async (_, rules) => {
+  try {
+    const clean = RulesManager.writeRules(paths.dataDir(), rules);
+
+    // Same live-apply pattern as admins: rewrite the managed files and have
+    // running servers re-exec them. Pause rules land at the next going-live.
+    let deployed = false;
+    const reloaded = [];
+    const serverDir = config.get('serverDir');
+    if (serverDir && fs.existsSync(path.join(serverDir, 'game', 'csgo'))) {
+      serverManager.deployRules(serverDir);
+      deployed = true;
+      for (const inst of config.listInstances()) {
+        try {
+          const status = await serverManager.getStatus(inst);
+          if (!status.running) continue;
+          const conn = await ensureRconConnected(inst);
+          if (!conn.success) continue;
+          await rconClients[inst].exec('exec MatchZy/config.cfg');
+          reloaded.push(inst);
+        } catch { /* best effort — files apply on next start anyway */ }
+      }
+    }
+    return { success: true, rules: clean, deployed, reloaded };
   } catch (err) {
     return { success: false, error: err.message };
   }

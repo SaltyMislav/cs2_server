@@ -60,6 +60,79 @@ registerPage('settings', {
 
       <div class="card">
         <div class="card-header">
+          <h3>Crash Watchdog</h3>
+        </div>
+        <div class="form-group">
+          <label>When a running server disappears</label>
+          <select class="form-select" id="setting-autoRestart" style="width:420px">
+            <option value="0">Ask first — persistent alert with a Restart &amp; restore button</option>
+            <option value="1">Auto-restart — bring it back and reload the match unattended</option>
+          </select>
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:0">
+          The dashboard checks every 15 seconds that servers it started are still up. After a
+          restart it reloads the match that was on the server and offers the newest round
+          backup so play can resume where it stopped.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Match Rules</h3>
+          <select class="form-select" id="rules-preset" style="width:180px" title="Preset — fills the fields below; save to apply">
+          </select>
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
+          Deployed to every server as MatchZy's managed config (applied on server start; running
+          servers re-exec it on save — pause limits take effect at the next going-live).
+          Presets are starting points; anything you change is saved as-is.
+        </p>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label>Tactical pauses per team</label>
+            <input type="number" class="form-input" id="rules-tacticalPauses" min="0" max="10">
+          </div>
+          <div class="form-group">
+            <label>Pause length (seconds)</label>
+            <input type="number" class="form-input" id="rules-tacticalPauseTime" min="10" max="300">
+          </div>
+          <div class="form-group">
+            <label>Players required to !ready</label>
+            <input type="number" class="form-input" id="rules-minReadyRequired" min="1" max="10">
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label>Knife round</label>
+            <select class="form-select" id="rules-knifeRound"><option value="1">On</option><option value="0">Off</option></select>
+          </div>
+          <div class="form-group">
+            <label>Roster whitelist</label>
+            <select class="form-select" id="rules-whitelistEnabled" title="Only players in the match config / whitelist.cfg may join"><option value="0">Off</option><option value="1">On</option></select>
+          </div>
+          <div class="form-group">
+            <label>Damage report in chat</label>
+            <select class="form-select" id="rules-damageReport"><option value="1">On</option><option value="0">Off</option></select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="flex:2">
+            <label>Demo filename format</label>
+            <input type="text" class="form-input" id="rules-demoNameFormat"
+                   placeholder="{TIME}_{MATCH_ID}_{MAP}_{TEAM1}_vs_{TEAM2}">
+          </div>
+          <div class="form-group">
+            <label>!stop command (round revert by vote)</label>
+            <select class="form-select" id="rules-stopCommand"><option value="0">Off</option><option value="1">On</option></select>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary" id="save-rules">Save Rules</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <h3>Admins & Roles</h3>
           <button class="btn btn-primary btn-sm" id="add-admin">＋ Add Admin</button>
         </div>
@@ -222,6 +295,7 @@ registerPage('settings', {
     return [
       'serverDir',
       'lanMode',
+      'autoRestart',
       ...this._instances.flatMap(inst => [
         `server${inst}Port`, `server${inst}TvPort`, `server${inst}Rcon`,
         `server${inst}Hostname`, `server${inst}Password`, `server${inst}Gslt`
@@ -229,6 +303,9 @@ registerPage('settings', {
       'webhookPort'
     ];
   },
+
+  // Booleans stored in config.json but shown as '1'/'0' selects.
+  _BOOL_FIELDS: ['lanMode', 'autoRestart'],
 
   _serverCardHtml(inst) {
     return `
@@ -284,13 +361,74 @@ registerPage('settings', {
     for (const f of this._fields()) {
       const el = document.getElementById(`setting-${f}`);
       if (!el || settings[f] === undefined || settings[f] === '') continue;
-      // lanMode is a boolean in config.json; the select uses '1'/'0'
-      el.value = f === 'lanMode' ? (settings[f] ? '1' : '0') : settings[f];
+      // Booleans live in config.json as true/false; the selects use '1'/'0'
+      el.value = this._BOOL_FIELDS.includes(f) ? (settings[f] ? '1' : '0') : settings[f];
+    }
+  },
+
+  // ---------------------------------------------------------------------------
+  // Match rules (managed MatchZy ruleset)
+  // ---------------------------------------------------------------------------
+  _RULE_FIELDS: ['tacticalPauses', 'tacticalPauseTime', 'minReadyRequired',
+                 'knifeRound', 'whitelistEnabled', 'damageReport', 'stopCommand',
+                 'demoNameFormat'],
+  _RULE_BOOLS: ['knifeRound', 'whitelistEnabled', 'damageReport', 'stopCommand'],
+
+  _fillRuleFields(rules) {
+    for (const f of this._RULE_FIELDS) {
+      const el = document.getElementById(`rules-${f}`);
+      if (!el || rules[f] === undefined) continue;
+      el.value = this._RULE_BOOLS.includes(f) ? (rules[f] ? '1' : '0') : rules[f];
+    }
+  },
+
+  _readRuleFields() {
+    const rules = { preset: document.getElementById('rules-preset').value };
+    for (const f of this._RULE_FIELDS) {
+      const el = document.getElementById(`rules-${f}`);
+      if (!el) continue;
+      if (this._RULE_BOOLS.includes(f)) rules[f] = el.value === '1';
+      else if (el.type === 'number') rules[f] = parseInt(el.value, 10);
+      else rules[f] = el.value;
+    }
+    return rules;
+  },
+
+  async loadRules() {
+    const { rules, presets } = await window.api.rules.get();
+    this._rulePresets = presets;
+    const sel = document.getElementById('rules-preset');
+    sel.innerHTML = Object.entries(presets)
+      .map(([id, p]) => `<option value="${id}"${id === rules.preset ? ' selected' : ''}>${escapeHtml(p.label)}</option>`)
+      .join('');
+    this._fillRuleFields(rules);
+  },
+
+  async saveRules() {
+    const result = await window.api.rules.save(this._readRuleFields());
+    if (result.success) {
+      let msg = 'Match rules saved to config.json';
+      if (result.deployed) msg += ' and deployed';
+      if (result.reloaded && result.reloaded.length) {
+        msg += `; re-exec'd live on server ${result.reloaded.join(', ')} (pauses apply at next going-live)`;
+      }
+      showToast(msg, 'success');
+      this._fillRuleFields(result.rules); // reflect normalisation/clamping
+    } else {
+      showToast(`Save failed: ${result.error}`, 'danger');
     }
   },
 
   async init() {
     await this.renderServerCards();
+
+    // Match rules
+    await this.loadRules();
+    document.getElementById('save-rules').onclick = () => this.saveRules();
+    document.getElementById('rules-preset').addEventListener('change', (e) => {
+      const preset = this._rulePresets && this._rulePresets[e.target.value];
+      if (preset && preset.values) this._fillRuleFields(preset.values);
+    });
 
     document.getElementById('settings-add-server').onclick = async () => {
       const result = await window.api.instances.add();
@@ -377,7 +515,7 @@ registerPage('settings', {
         if (!el) continue;
         let val = el.value;
         if (el.type === 'number') val = parseInt(val) || 0;
-        if (f === 'lanMode') val = val === '1';
+        if (this._BOOL_FIELDS.includes(f)) val = val === '1';
         const result = await window.api.config.set(f, val);
         if (result && result.success === false && !firstError) {
           firstError = result.error;
@@ -424,7 +562,7 @@ registerPage('settings', {
       for (const f of this._fields()) {
         const el = document.getElementById(`setting-${f}`);
         if (el && current[f] !== undefined) {
-          el.value = f === 'lanMode' ? (current[f] ? '1' : '0') : current[f];
+          el.value = this._BOOL_FIELDS.includes(f) ? (current[f] ? '1' : '0') : current[f];
         }
       }
       showToast('Settings reloaded from config', 'info');
@@ -436,5 +574,6 @@ registerPage('settings', {
   onShow() {
     this.renderServerCards();
     this.loadAdmins();
+    this.loadRules();
   }
 });

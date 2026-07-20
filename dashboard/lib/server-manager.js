@@ -2,6 +2,7 @@ const { spawn, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const paths = require('./paths');
+const RulesManager = require('./rules-manager');
 
 function loadServerConfig() {
   const configPath = path.join(paths.dataDir(), 'config.json');
@@ -94,6 +95,12 @@ class ServerManager {
 
     child.unref();
 
+    // Persist the launcher PID immediately: if the server crashes (or is
+    // stopped) while cs2.exe is still booting and not yet listening on its
+    // port, stop() previously found nothing to kill and silently no-op'd —
+    // taskkill /T on this cmd.exe tears down the whole tree.
+    this.config.set(`server${instance}Pid`, child.pid);
+
     // Wait briefly then find the actual cs2.exe PID by port
     await new Promise(resolve => setTimeout(resolve, 3000));
     const cs2Pid = this._findCs2PidByPort(port);
@@ -164,6 +171,19 @@ class ServerManager {
     this._copyDirRecursive(path.join(paths.dataDir(), 'get5'), path.join(csgoDir, 'get5'));
 
     this._deployAdmins(csgoDir);
+
+    // Managed MatchZy ruleset (cfg/MatchZy/config.cfg + live.cfg) rendered
+    // from config.json's rules section. Written after the cfg/ copy so the
+    // managed files always win over any bundled defaults.
+    RulesManager.deploy(csgoDir, RulesManager.readRules(paths.dataDir()));
+  }
+
+  /**
+   * Re-render just the managed ruleset files — used when rules are edited in
+   * the dashboard so a running server can `exec MatchZy/config.cfg` live.
+   */
+  deployRules(serverDir) {
+    RulesManager.deploy(path.join(serverDir, 'game', 'csgo'), RulesManager.readRules(paths.dataDir()));
   }
 
   /**

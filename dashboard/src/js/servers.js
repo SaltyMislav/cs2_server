@@ -168,17 +168,28 @@ registerPage('servers', {
     this._interval = setInterval(() => this.refreshAll(), 5000);
   },
 
-  // Pick up servers added/removed elsewhere (Settings) when navigating back.
+  // Pick up servers added/removed elsewhere (Settings) when navigating back,
+  // and resume the status poll stopped by onHide.
   async onShow() {
+    if (!this._interval) {
+      this._interval = setInterval(() => this.refreshAll(), 5000);
+    }
     await this.renderCards();
     await this.refreshAll();
   },
 
-  destroy() {
+  // The SPA router hides pages rather than destroying them — without this,
+  // the 5s status poll (netstat + tasklist per server) ran forever from
+  // every page.
+  onHide() {
     if (this._interval) {
       clearInterval(this._interval);
       this._interval = null;
     }
+  },
+
+  destroy() {
+    this.onHide();
   },
 
   async addServer() {

@@ -19,7 +19,8 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Live Scoreboard** - Real-time scores pushed straight from match events (RCON polling as fallback), with team check-in chips (expected roster vs connected)
 - **Match History** - Every series recorded round by round: scores, round strip, veto sequence, pauses, CSV export
 - **RCON Console** - Send commands to any server from the dashboard
-- **Pause System** - Tactical timeouts (4 per team, 30s) + admin technical pauses
+- **Pause System** - Tactical timeouts (count/length set by the Match Rules card) + admin technical pauses
+- **Crash Watchdog** - Crashed servers are detected within 15s; one-click (or automatic) restart, match reload, and round-backup restore
 - **Round Replay** - Every round is backed up automatically; replay any past round of any match from the dashboard
 - **Demo Recording** - MatchZy records matches with structured naming; browse/manage from dashboard
 - **Log Viewer** - Real-time server log tailing in the dashboard
@@ -86,6 +87,13 @@ git push origin v1.1.1
 ```
 
 ## Changelog
+
+### v1.8.0
+
+- **Crash watchdog** — the dashboard checks every 15 seconds that servers it started are still running. When one vanishes you get a persistent alert with a one-click **Restart & restore**: the server starts, the match that was loaded is reloaded, and the newest round backup of the crashed match is offered so play resumes where it stopped. An optional auto-restart mode (Settings → Crash Watchdog) does all of it unattended.
+- **Graceful stop** — stopping a server now warns connected players, stops the GOTV recording, and asks the server to quit cleanly, only force-killing if it doesn't exit. Stopping a server that is still booting works now too (the launcher PID is tracked from the moment of spawn).
+- **Match Rules card** — a managed MatchZy ruleset in Settings with ESL-style / BLAST-style / Custom presets: tactical pause count and length, knife round, roster whitelist, damage report, `!stop` command, ready count, and demo filename format. Saved to `config.json`, deployed as `cfg/MatchZy/config.cfg` + `live.cfg` on every server start, and re-exec'd live on running servers when saved.
+- Fixed the Servers page status poll (netstat/tasklist every 5s) continuing to run after navigating away.
 
 ### v1.7.0
 
