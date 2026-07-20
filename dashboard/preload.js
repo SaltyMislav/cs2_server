@@ -70,9 +70,18 @@ contextBridge.exposeInMainWorld('api', {
     start: () => ipcRenderer.invoke('webhook:start'),
     stop: () => ipcRenderer.invoke('webhook:stop'),
     isRunning: () => ipcRenderer.invoke('webhook:isRunning'),
+    sendTest: () => ipcRenderer.invoke('webhook:sendTest'),
     onEvent: (callback) => {
       ipcRenderer.on('webhook:event', (_, event) => callback(event));
+    },
+    onNotifierStatus: (callback) => {
+      ipcRenderer.on('notifier:status', (_, status) => callback(status));
     }
+  },
+
+  // GOTV controls
+  gotv: {
+    command: (instance, action, arg) => ipcRenderer.invoke('gotv:command', instance, action, arg)
   },
 
   // Stats
@@ -149,6 +158,7 @@ contextBridge.exposeInMainWorld('api', {
   app: {
     getRepoDir: () => ipcRenderer.invoke('app:getRepoDir'),
     getVersion: () => ipcRenderer.invoke('app:getVersion'),
+    getLanIp: () => ipcRenderer.invoke('app:getLanIp'),
     openDataDir: () => ipcRenderer.invoke('app:openDataDir'),
     consumeConfigResetNotice: () => ipcRenderer.invoke('app:consumeConfigResetNotice'),
     exportConfig: () => ipcRenderer.invoke('app:exportConfig'),

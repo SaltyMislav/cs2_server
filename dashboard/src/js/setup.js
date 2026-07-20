@@ -123,6 +123,12 @@ registerPage('setup', {
     // Addon version checks
     document.getElementById('check-updates').onclick = () => this.checkUpdates();
     document.getElementById('apply-updates').onclick = () => this.applyUpdates();
+    document.getElementById('versions-list').addEventListener('click', (e) => {
+      if (e.target.closest('button[data-cs2-update]')) {
+        this.runInstall('cs2',
+          'Update the CS2 dedicated server to the latest build?\n\nThe download size depends on the update; gameinfo.gi is re-patched afterwards.');
+      }
+    });
     this.renderPinnedVersions();
 
     // Dashboard version check
@@ -172,7 +178,12 @@ registerPage('setup', {
     const list = document.getElementById('versions-list');
     if (!list) return;
     const v = await window.api.versions.pinned();
+    const cs2 = v.cs2Installed || {};
+    const cs2Detail = cs2.patchVersion
+      ? `installed: ${this._esc(cs2.patchVersion)}${cs2.buildid ? ` (build ${this._esc(cs2.buildid)})` : ''}`
+      : 'not installed';
     list.innerHTML = `
+      <div class="health-item"><div class="health-info"><div class="health-label">CS2 Dedicated Server</div><div class="health-detail">${cs2Detail}</div></div></div>
       <div class="health-item"><div class="health-info"><div class="health-label">Metamod:Source</div><div class="health-detail">pinned: ${this._esc(v.metamodVersion)} build ${this._esc(v.metamodBuild)}</div></div></div>
       <div class="health-item"><div class="health-info"><div class="health-label">CounterStrikeSharp</div><div class="health-detail">pinned: ${this._esc(v.cssVersion)}</div></div></div>
       <div class="health-item"><div class="health-info"><div class="health-label">MatchZy</div><div class="health-detail">pinned: ${this._esc(v.matchzyVersion)}</div></div></div>
@@ -249,15 +260,24 @@ registerPage('setup', {
     this._latestValues = {};
     let anyUpdate = false;
     list.innerHTML = res.results.map((r) => {
-      let status, detail;
+      // CS2 has no pin — "pinned" is really the installed build, and the fix
+      // is a per-row installer run rather than a pin rewrite.
+      const kindLabel = r.id === 'cs2' ? 'installed' : 'pinned';
+      let status, detail, action = '';
       if (r.error) {
         status = 'warn';
-        detail = `pinned: ${this._esc(r.pinned)} — check failed: ${this._esc(r.error)}`;
+        detail = `${kindLabel}: ${this._esc(r.pinned)} — check failed: ${this._esc(r.error)}`;
       } else if (r.updateAvailable) {
         status = 'warn';
-        detail = `pinned: ${this._esc(r.pinned)} &rarr; latest: ${this._esc(r.latest)}`;
-        Object.assign(this._latestValues, r.latestValues);
-        anyUpdate = true;
+        detail = `${kindLabel}: ${this._esc(r.pinned)} &rarr; latest: ${this._esc(r.latest)}`;
+        if (r.latestValues) {
+          Object.assign(this._latestValues, r.latestValues);
+          anyUpdate = true;
+        }
+        if (r.id === 'cs2') {
+          detail = `${kindLabel}: ${this._esc(r.pinned)} — Steam reports a newer build${r.latest ? ` (${this._esc(r.latest)})` : ''}. Updating also re-patches gameinfo.gi.`;
+          action = '<button class="btn btn-primary btn-sm" data-cs2-update>Update CS2</button>';
+        }
       } else {
         status = 'ok';
         detail = `${this._esc(r.pinned)} — up to date`;
@@ -270,11 +290,13 @@ registerPage('setup', {
             <div class="health-label">${this._esc(r.name)}</div>
             <div class="health-detail">${detail}</div>
           </div>
+          ${action}
         </div>`;
     }).join('');
 
     document.getElementById('apply-updates').classList.toggle('hidden', !anyUpdate);
-    if (!anyUpdate) showToast('All addons are up to date', 'success');
+    const cs2Update = res.results.some(r => r.id === 'cs2' && r.updateAvailable);
+    if (!anyUpdate && !cs2Update) showToast('Everything is up to date', 'success');
   },
 
   async applyUpdates() {

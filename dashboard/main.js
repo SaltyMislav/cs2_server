@@ -17,7 +17,9 @@ const DemoManager = require('./lib/demo-manager');
 const BackupManager = require('./lib/backup-manager');
 const SystemMonitor = require('./lib/system-monitor');
 const WebhookServer = require('./lib/webhook-server');
+const Notifier = require('./lib/notifier');
 
+const crypto = require('crypto');
 const { execSync: execSyncMain } = require('child_process');
 
 /**
@@ -54,9 +56,81 @@ const config = new ConfigStore();
 const serverManager = new ServerManager(config);
 const rconClients = {}; // instance -> RconClient, created lazily
 const logWatchers = {}; // instance -> LogWatcher, created lazily
-const webhookServer = new WebhookServer();
+// Tag each incoming MatchZy event with the server instance it came from by
+// matching its matchid against the per-instance loaded-match records.
+const webhookServer = new WebhookServer({
+  decorate(event) {
+    if (event.matchid == null) return event;
+    const all = config.get('loadedMatches') || {};
+    for (const [inst, info] of Object.entries(all)) {
+      if (info && String(info.matchid) === String(event.matchid)) {
+        return { ...event, instance: parseInt(inst, 10) };
+      }
+    }
+    return event;
+  }
+});
 const systemMonitor = new SystemMonitor();
 const installer = new Installer();
+
+// Shared secret sent by MatchZy with every event POST (as an HTTP header the
+// dashboard sets via matchzy_remote_log_header_*). Not enforced yet while the
+// receiver only binds to localhost — groundwork for remote-server support.
+function getWebhookSecret() {
+  let secret = config.get('webhookSecret');
+  if (!secret) {
+    secret = crypto.randomBytes(16).toString('hex');
+    config.set('webhookSecret', secret);
+  }
+  return secret;
+}
+
+// Start the local event receiver if it isn't running. Returns {success,error}.
+async function ensureWebhookStarted() {
+  if (webhookServer.isRunning()) return { success: true, port: webhookServer.port };
+  try {
+    const port = config.get('webhookPort');
+    if (!port) return { success: false, error: 'Webhook port not configured' };
+    await webhookServer.start(port);
+    return { success: true, port };
+  } catch (err) {
+    const hint = err && err.code === 'EADDRINUSE'
+      ? ' (port in use — is another dashboard instance running?)'
+      : '';
+    return { success: false, error: `${err.message}${hint}` };
+  }
+}
+
+// Forward events to an external URL / Discord when configured (Webhooks page).
+const notifier = new Notifier({
+  getConfig: () => ({
+    url: config.get('extWebhookUrl') || '',
+    headerKey: config.get('extWebhookHeaderKey') || '',
+    headerValue: config.get('extWebhookHeaderValue') || '',
+    events: config.get('extWebhookEvents') || null
+  }),
+  getMatchContext: (event) => {
+    if (event.instance != null) {
+      const all = config.get('loadedMatches') || {};
+      return all[event.instance] || null;
+    }
+    return null;
+  },
+  onStatus: (status) => {
+    if (!status.ok && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('notifier:status', status);
+    }
+  }
+});
+webhookServer.on('event', (event) => notifier.handleEvent(event));
+
+// Persist every event as JSONL so match history survives app restarts
+// (the in-memory ring only holds the last 200).
+webhookServer.on('event', (event) => {
+  try {
+    fs.appendFileSync(path.join(paths.dataDir(), 'webhook-events.jsonl'), JSON.stringify(event) + '\n', 'utf8');
+  } catch { /* history is best effort */ }
+});
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -115,6 +189,13 @@ app.whenReady().then(() => {
   // Check shortly after launch so a failed update check never delays startup.
   if (autoUpdater) {
     setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 3000);
+  }
+  // Auto-start the event receiver so match events are captured even if the
+  // Webhooks page is never opened.
+  if (config.get('webhookEnabled')) {
+    ensureWebhookStarted().then((res) => {
+      if (!res.success) console.error(`Webhook receiver failed to start: ${res.error}`);
+    });
   }
 });
 app.on('window-all-closed', () => {
@@ -506,6 +587,20 @@ async function loadMatchOnInstance(instance, filename) {
     //    falls back to MatchZy/, which the Demos page also scans.
     try { await rconClients[instance].exec(`matchzy_demo_path demos/server${instance}/`); } catch { /* ignore */ }
 
+    // 3.6) Wire MatchZy's get5-compatible event system to the local receiver
+    //    so the scoreboard, event feed, and external forwarder get live
+    //    events. The receiver is started on demand; the header secret is
+    //    groundwork for authenticated remote servers (not enforced yet).
+    try {
+      await ensureWebhookStarted();
+      if (webhookServer.isRunning()) {
+        const wport = webhookServer.port;
+        await rconClients[instance].exec(`matchzy_remote_log_url "http://127.0.0.1:${wport}/events"`);
+        await rconClients[instance].exec('matchzy_remote_log_header_key "X-Dashboard-Key"');
+        await rconClients[instance].exec(`matchzy_remote_log_header_value "${getWebhookSecret()}"`);
+      }
+    } catch { /* events are best effort — the match load itself continues */ }
+
     // 4) Trigger the load.
     const loadResponse = await rconClients[instance].exec(`matchzy_loadmatch get5/${filename}`);
 
@@ -591,51 +686,57 @@ ipcMain.handle('match:startServerAndLoad', async (_, instance, filename) => {
 // =============================================================================
 // IPC Handlers - Roster helpers
 // =============================================================================
-// List human players connected to a server as { steamid64, name }.
+// List human players connected to a server as { steamid64, name, ping }.
 // Prefers CS2's `status_json`; falls back to parsing steam3 ids from `status`.
+// Assumes RCON is already connected (callers go through ensureRconConnected).
+async function getConnectedPlayers(instance) {
+  const sid64Re = /^7656119\d{10}$/;
+
+  try {
+    const raw = await rconClients[instance].exec('status_json');
+    const jsonMatch = raw && raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      // steamid64 arrives as a JSON number > 2^53 — quote it before parsing
+      // or the low digits get rounded off.
+      const safe = jsonMatch[0].replace(/"(steamid64|xuid)"\s*:\s*(\d+)/g, '"$1":"$2"');
+      const data = JSON.parse(safe);
+      const clients = (data.server && data.server.clients) || data.clients || [];
+      if (Array.isArray(clients)) {
+        const players = clients
+          .filter(c => !c.bot)
+          .map(c => ({
+            steamid64: String(c.steamid64 || c.xuid || ''),
+            name: c.name || '',
+            ping: c.ping != null ? c.ping : null
+          }))
+          .filter(p => sid64Re.test(p.steamid64));
+        if (players.length > 0) return players;
+      }
+    }
+  } catch { /* fall through to text `status` */ }
+
+  const raw = await rconClients[instance].exec('status');
+  const players = [];
+  for (const line of (raw || '').split('\n')) {
+    if (/\bBOT\b/.test(line)) continue;
+    const idMatch = line.match(/\[U:1:(\d+)\]/);
+    if (!idMatch) continue;
+    const nameMatch = line.match(/'([^']+)'/);
+    players.push({
+      // steam3 account id -> SteamID64 (needs BigInt: base is > 2^53)
+      steamid64: (76561197960265728n + BigInt(idMatch[1])).toString(),
+      name: nameMatch ? nameMatch[1] : '',
+      ping: null
+    });
+  }
+  return players;
+}
+
 ipcMain.handle('roster:getConnected', async (_, instance) => {
   try {
     const conn = await ensureRconConnected(instance);
     if (!conn.success) return { success: false, error: conn.error };
-
-    const sid64Re = /^7656119\d{10}$/;
-
-    try {
-      const raw = await rconClients[instance].exec('status_json');
-      const jsonMatch = raw && raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        // steamid64 arrives as a JSON number > 2^53 — quote it before parsing
-        // or the low digits get rounded off.
-        const safe = jsonMatch[0].replace(/"(steamid64|xuid)"\s*:\s*(\d+)/g, '"$1":"$2"');
-        const data = JSON.parse(safe);
-        const clients = (data.server && data.server.clients) || data.clients || [];
-        if (Array.isArray(clients)) {
-          const players = clients
-            .filter(c => !c.bot)
-            .map(c => ({
-              steamid64: String(c.steamid64 || c.xuid || ''),
-              name: c.name || ''
-            }))
-            .filter(p => sid64Re.test(p.steamid64));
-          if (players.length > 0) return { success: true, players };
-        }
-      }
-    } catch { /* fall through to text `status` */ }
-
-    const raw = await rconClients[instance].exec('status');
-    const players = [];
-    for (const line of (raw || '').split('\n')) {
-      if (/\bBOT\b/.test(line)) continue;
-      const idMatch = line.match(/\[U:1:(\d+)\]/);
-      if (!idMatch) continue;
-      const nameMatch = line.match(/'([^']+)'/);
-      players.push({
-        // steam3 account id -> SteamID64 (needs BigInt: base is > 2^53)
-        steamid64: (76561197960265728n + BigInt(idMatch[1])).toString(),
-        name: nameMatch ? nameMatch[1] : ''
-      });
-    }
-    return { success: true, players };
+    return { success: true, players: await getConnectedPlayers(instance) };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -659,8 +760,63 @@ ipcMain.handle('scoreboard:getMatch', async (_, instance) => {
       statusRaw = await rconClients[instance].exec('status');
     } catch { /* keep null; MatchZy data may still be usable */ }
 
+    let players = [];
+    try {
+      players = await getConnectedPlayers(instance);
+    } catch { /* roster is optional — scores still render */ }
+
+    // Expected rosters from the loaded match config, for check-in display:
+    // who is supposed to show up vs who is actually connected.
     const stored = getLoadedMatches()[instance] || null;
-    return { success: true, live, stored, statusRaw };
+    let expected = null;
+    if (stored && stored.filename && !stored.external) {
+      const cfg = MatchManager.loadConfig(paths.dataDir(), stored.filename);
+      if (cfg.success && cfg.data) {
+        const teamRoster = (team) => {
+          if (!team || !team.players || typeof team.players !== 'object') return null;
+          return {
+            name: team.name || '',
+            players: Object.entries(team.players).map(([steamid64, name]) => ({
+              steamid64: String(steamid64),
+              name: String(name || '')
+            }))
+          };
+        };
+        const t1 = teamRoster(cfg.data.team1);
+        const t2 = teamRoster(cfg.data.team2);
+        if (t1 || t2) expected = { team1: t1, team2: t2 };
+      }
+    }
+
+    return { success: true, live, stored, statusRaw, players, expected };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
+// IPC Handlers - GOTV controls
+// =============================================================================
+// Whitelisted like ADMIN_COMMANDS — the renderer can only trigger known
+// tv_* commands, never free-form console input.
+ipcMain.handle('gotv:command', async (_, instance, action, arg) => {
+  try {
+    let command;
+    if (action === 'status') {
+      command = 'tv_status';
+    } else if (action === 'delay') {
+      const delay = parseInt(arg, 10);
+      if (!Number.isFinite(delay) || delay < 0 || delay > 600) {
+        return { success: false, error: 'GOTV delay must be 0–600 seconds' };
+      }
+      command = `tv_delay ${delay}`;
+    } else {
+      return { success: false, error: `Unknown GOTV action: ${action}` };
+    }
+    const conn = await ensureRconConnected(instance);
+    if (!conn.success) return conn;
+    const response = await rconClients[instance].exec(command);
+    return { success: true, response, command };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -671,9 +827,8 @@ ipcMain.handle('webhook:getEvents', () => {
 });
 
 ipcMain.handle('webhook:start', async () => {
-  const port = config.get('webhookPort');
-  await webhookServer.start(port);
-  return { success: true, port };
+  const res = await ensureWebhookStarted();
+  return res.success ? { success: true, port: res.port } : res;
 });
 
 ipcMain.handle('webhook:stop', async () => {
@@ -683,6 +838,12 @@ ipcMain.handle('webhook:stop', async () => {
 
 ipcMain.handle('webhook:isRunning', () => {
   return webhookServer.isRunning();
+});
+
+// Fire a fabricated event through the external forwarder so its wiring can
+// be verified without playing a match.
+ipcMain.handle('webhook:sendTest', async () => {
+  return notifier.sendTest();
 });
 
 // Forward webhook events to renderer
@@ -958,14 +1119,15 @@ ipcMain.handle('versions:pinned', () => {
     metamodVersion: v.metamodVersion,
     metamodBuild: v.metamodBuild,
     cssVersion: v.cssVersion,
-    matchzyVersion: v.matchzyVersion
+    matchzyVersion: v.matchzyVersion,
+    cs2Installed: VersionCheck.readCs2Installed(config.get('serverDir'))
   };
 });
 
 ipcMain.handle('versions:check', async () => {
   try {
     const v = installerParams().versions;
-    const results = await VersionCheck.checkAll(v);
+    const results = await VersionCheck.checkAll(v, config.get('serverDir'));
     return { success: true, results };
   } catch (err) {
     return { success: false, error: err.message };
@@ -1017,6 +1179,19 @@ ipcMain.handle('app:openDataDir', () => {
   const { shell } = require('electron');
   shell.openPath(paths.dataDir());
   return { success: true };
+});
+
+// Best-guess LAN IPv4 for building player connect strings. The server binds
+// all interfaces; players on the LAN connect to this machine's address.
+ipcMain.handle('app:getLanIp', () => {
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) {
+        return a.address;
+      }
+    }
+  }
+  return '127.0.0.1';
 });
 
 // =============================================================================

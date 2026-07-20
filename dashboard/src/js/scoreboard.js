@@ -110,50 +110,75 @@ registerPage('scoreboard', {
       return;
     }
 
-    const status = result.statusRaw ? this.parseStatus(result.statusRaw) : {};
-    container.innerHTML = this.renderScoreboard(result.live, result.stored, status);
+    const meta = result.statusRaw ? this.parseStatusMeta(result.statusRaw) : {};
+    container.innerHTML = this.renderScoreboard(
+      result.live, result.stored, meta, result.players || [], result.expected || null
+    );
+    this._maybeCheckinToast(result.stored, result.players || [], result.expected || null);
   },
 
-  parseStatus(text) {
-    const status = {};
-    const lines = text.split('\n');
-    for (const line of lines) {
+  // hostname/map only — the player roster comes from the structured
+  // scoreboard payload (status_json in main), not from parsing status text.
+  parseStatusMeta(text) {
+    const meta = {};
+    for (const line of text.split('\n')) {
       const m = line.match(/^(\w+)\s*:\s*(.+)$/);
-      if (m) {
-        status[m[1].toLowerCase().trim()] = m[2].trim();
-      }
+      if (m) meta[m[1].toLowerCase().trim()] = m[2].trim();
     }
-
-    // Parse players from the status output
-    const players = [];
-    let inPlayers = false;
-    for (const line of lines) {
-      if (line.includes('#end')) { inPlayers = false; continue; }
-      if (inPlayers) {
-        const parts = line.trim().split(/\s+/);
-        if (parts.length >= 6 && parts[0] !== '#' && !line.includes('BOT')) {
-          players.push({ id: parts[0], name: parts[parts.length - 1].replace(/'/g, '') });
-        }
-      }
-      if (line.includes('id') && line.includes('time') && line.includes('ping')) {
-        inPlayers = true;
-      }
-    }
-    status.players = players;
-    return status;
+    return meta;
   },
 
-  renderScoreboard(live, stored, status) {
+  // Chips comparing the loaded match config's rosters against who is
+  // actually connected — kills the "is everyone on yet?" shoulder-surf.
+  _checkinSection(expected, players) {
+    if (!expected) return '';
+    const esc = (v) => this._esc(v);
+    const connected = new Set(players.map(p => p.steamid64));
+    const teamHtml = (team) => {
+      if (!team || !team.players || team.players.length === 0) return '';
+      const here = team.players.filter(p => connected.has(p.steamid64)).length;
+      const total = team.players.length;
+      const chips = team.players.map(p => {
+        const on = connected.has(p.steamid64);
+        return `<span title="${esc(p.steamid64)}" style="display:inline-block;padding:2px 10px;margin:2px;border-radius:12px;font-size:12px;
+          ${on ? 'background:color-mix(in srgb, var(--success) 18%, transparent);color:var(--success)'
+               : 'background:var(--bg-hover, rgba(128,128,128,.12));color:var(--text-muted)'}">
+          ${on ? '&#10003; ' : ''}${esc(p.name || p.steamid64)}</span>`;
+      }).join('');
+      const state = here === total
+        ? `<span class="text-success">${here}/${total} ready</span>`
+        : `<span style="color:var(--warning,#d29922)">${here}/${total}</span>`;
+      return `<div style="margin-top:6px"><strong>${esc(team.name)}</strong> ${state}<div>${chips}</div></div>`;
+    };
+    const html = teamHtml(expected.team1) + teamHtml(expected.team2);
+    if (!html) return '';
+    return `<div class="server-players"><h4>Check-in</h4>${html}</div>`;
+  },
+
+  // One toast per match when both rosters are fully connected.
+  _maybeCheckinToast(stored, players, expected) {
+    if (!expected || !stored || stored.matchid == null) return;
+    const teams = [expected.team1, expected.team2].filter(t => t && t.players && t.players.length);
+    if (teams.length === 0) return;
+    const connected = new Set(players.map(p => p.steamid64));
+    const allIn = teams.every(t => t.players.every(p => connected.has(p.steamid64)));
+    if (allIn && this._checkinToastedFor !== String(stored.matchid)) {
+      this._checkinToastedFor = String(stored.matchid);
+      showToast(`All players connected on Server ${this._currentInstance} — rosters complete`, 'success');
+    }
+  },
+
+  renderScoreboard(live, stored, status, players, expected) {
     const esc = (v) => this._esc(v);
     const hostname = status.hostname || '--';
     // `status` reports the map as e.g. "de_mirage" or a workshop path
     const map = (status.map || '--').split(/[\s/\\]+/).pop();
 
-    const players = status.players || [];
     const playersStr = players.length > 0
-      ? players.map(p => `<div class="player-item">${esc(p.name)}</div>`).join('')
+      ? players.map(p => `<div class="player-item">${esc(p.name)}${p.ping != null ? ` <span class="text-muted" style="font-size:11px">${esc(p.ping)} ms</span>` : ''}</div>`).join('')
       : '<div class="empty-state"><p>No players connected</p></div>';
     const playersSection = `
+      ${this._checkinSection(expected, players)}
       <div class="server-players">
         <h4>Players (${players.length})</h4>
         ${playersStr}

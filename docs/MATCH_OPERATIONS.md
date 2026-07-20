@@ -259,17 +259,24 @@ The **Scoreboard** page shows real-time match data:
 - Match phase (warmup, knife, live, overtime)
 
 It works via two methods:
-1. **RCON polling** - Runs `get5_status` every 5 seconds (requires RCON connection)
-2. **Webhook events** - Receives real-time events from MatchZy (requires webhook receiver)
+1. **RCON polling** - Runs `get5_status` periodically (connects automatically)
+2. **Webhook events** - Receives real-time events from MatchZy's get5-compatible event system
 
-### Setting Up Webhooks for Live Data
-1. Go to **Webhooks** page in the dashboard
-2. Click **Start Receiver** (runs on the port configured in `config.json` under `webhook.port`)
-3. Update `addons/sourcemod/get5/get5.cfg`:
-   ```
-   get5_remote_log_url "http://localhost:<webhook_port>/events"
-   ```
-4. Redeploy configs and reload the server
+### Webhook Events Are Wired Automatically
+Loading a match from the dashboard does all of this for you:
+1. Starts the local event receiver (port from `config.json` under `webhook.port`)
+2. Sets `matchzy_remote_log_url` on the server over RCON so MatchZy posts events to the dashboard
+
+Nothing to configure. The **Webhooks** page shows the live event feed, lets you
+toggle auto-start on launch, and can forward selected events to an external
+URL — a **Discord webhook** gets formatted score embeds; any other endpoint
+receives the raw event JSON.
+
+If you load matches from outside the dashboard, point MatchZy at the receiver
+yourself (RCON or server console):
+```
+matchzy_remote_log_url "http://127.0.0.1:<webhook_port>/events"
+```
 
 ## Running Matches on Both Servers
 
