@@ -153,6 +153,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (state.status === 'downloaded') showUpdateReadyToast(state.version);
   }).catch(() => {});
 
+  // Supervisor: a server that should be running has vanished. Persistent
+  // toast with one-click restart (start → reload match → offer newest
+  // round backup); with server.autoRestart set, main already did the work.
+  window.api.supervisor.onCrash(({ instance, match }) => {
+    const detail = match ? ` — match "${match.filename}" was loaded` : '';
+    showActionToast(
+      `Server ${instance} is no longer running${detail}.`,
+      'Restart & restore',
+      () => runRestartAndRestore(instance),
+      'danger'
+    );
+  });
+  window.api.supervisor.onAutoRestarted(({ instance, result }) => {
+    if (result && result.success) {
+      showToast(`Server ${instance} crashed — auto-restarted${result.matchReloaded ? ' and match reloaded' : ''}`, 'success', { persist: true });
+      offerBackupRestore(instance, result.backup);
+    } else {
+      showToast(`Server ${instance} crashed and auto-restart failed: ${(result && result.error) || 'unknown error'}`, 'danger');
+    }
+  });
+
   // First run (no server dir or RCON password yet): open the setup wizard.
   // Otherwise start on the servers page.
   (async () => {
@@ -246,6 +267,66 @@ function showConfirm(message, opts = {}) {
     document.body.appendChild(overlay);
     overlay.querySelector('[data-act="ok"]').focus();
   });
+}
+
+// Persistent toast with an action button (supervisor prompts and similar).
+// Stays until clicked; the button removes the toast and runs the action.
+function showActionToast(message, buttonLabel, onClick, type = 'info') {
+  let container = document.getElementById('toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-container';
+    document.body.appendChild(container);
+  }
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  const msg = document.createElement('span');
+  msg.textContent = message + ' ';
+  const btn = document.createElement('button');
+  btn.className = 'btn btn-primary btn-sm';
+  btn.style.marginLeft = '8px';
+  btn.textContent = buttonLabel;
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    toast.remove();
+    onClick();
+  };
+  toast.appendChild(msg);
+  toast.appendChild(btn);
+  toast.onclick = () => toast.remove();
+  container.appendChild(toast);
+}
+
+// Supervisor "Restart & restore": start the server, reload the match that
+// was on it, then offer the newest round backup of the crashed match.
+async function runRestartAndRestore(instance) {
+  showToast(`Restarting Server ${instance}… (waiting for boot can take a minute or two)`, 'info', { persist: true });
+  const result = await window.api.supervisor.restartAndRestore(instance);
+  if (!result.success) {
+    showToast(`Restart failed: ${result.error}`, 'danger');
+    return;
+  }
+  showToast(`Server ${instance} is back up${result.matchReloaded ? ` — match "${result.match.filename}" reloaded` : ''}`, 'success');
+  offerBackupRestore(instance, result.backup);
+}
+
+// After a crash restart the match starts fresh; MatchZy's round backups can
+// rewind it to where it was. Best offer, user decides.
+function offerBackupRestore(instance, backup) {
+  if (!backup) return;
+  showActionToast(
+    `Round ${backup.round} backup found for the crashed match on Server ${instance}.`,
+    `Restore round ${backup.round}`,
+    async () => {
+      const res = await window.api.backups.restore(instance, backup.filename);
+      if (res.success) {
+        showToast(`Round ${backup.round} restored — teams must !unpause to continue`, 'success', { persist: true });
+      } else {
+        showToast(`Restore failed: ${res.error}`, 'danger');
+      }
+    },
+    'success'
+  );
 }
 
 // Persistent toast with a restart button, shown once an update is downloaded.

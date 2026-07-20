@@ -6,7 +6,19 @@
     "gameType": 0,
     "gameMode": 1,
     "lanMode": true,
+    "autoRestart": false,
     "tags": "tournament,competitive,matchzy"
+  },
+  "rules": {
+    "preset": "custom",
+    "tacticalPauses": 4,
+    "tacticalPauseTime": 30,
+    "knifeRound": true,
+    "whitelistEnabled": false,
+    "damageReport": true,
+    "stopCommand": false,
+    "minReadyRequired": 2,
+    "demoNameFormat": "{TIME}_{MATCH_ID}_{MAP}_{TEAM1}_vs_{TEAM2}"
   },
   "instances": {
     "1": {

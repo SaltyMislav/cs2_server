@@ -130,6 +130,23 @@ contextBridge.exposeInMainWorld('api', {
     save: (admins) => ipcRenderer.invoke('admins:save', admins)
   },
 
+  // Match rules (managed MatchZy ruleset)
+  rules: {
+    get: () => ipcRenderer.invoke('rules:get'),
+    save: (rules) => ipcRenderer.invoke('rules:save', rules)
+  },
+
+  // Supervisor (crash watchdog)
+  supervisor: {
+    restartAndRestore: (instance) => ipcRenderer.invoke('supervisor:restartAndRestore', instance),
+    onCrash: (callback) => {
+      ipcRenderer.on('supervisor:crash', (_, data) => callback(data));
+    },
+    onAutoRestarted: (callback) => {
+      ipcRenderer.on('supervisor:autoRestarted', (_, data) => callback(data));
+    }
+  },
+
   // Health checks
   health: {
     run: () => ipcRenderer.invoke('health:run'),
