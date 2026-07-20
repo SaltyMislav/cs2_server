@@ -45,7 +45,8 @@
   },
   "webhook": {
     "port": 27080,
-    "enabled": false
+    "enabled": false,
+    "bind": "127.0.0.1"
   },
   "admins": [
     {

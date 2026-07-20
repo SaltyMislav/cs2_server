@@ -26,7 +26,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Round Replay** - Every round is backed up automatically; replay any past round of any match from the dashboard
 - **Demo Recording** - MatchZy records matches with structured naming; browse/manage from dashboard
 - **Log Viewer** - Real-time server log tailing in the dashboard
-- **Player Stats** - View per-player K/D/A/ADR from completed matches
+- **Player Stats** - Full per-map/series stats from match events: ADR, HS%, KAST, first duels, trades, multi-kills, clutches, HLTV-1.0 rating, cross-match player records, CSV export
 - **Overtime** - MR3 with $16,000 start money
 - **Practice Mode** - Grenade trajectories, infinite ammo, respawn
 - **GOTV** - Configurable delay, spectator slots, auto-record
@@ -89,6 +89,11 @@ git push origin v1.1.1
 ```
 
 ## Changelog
+
+### v2.0.0
+
+- **Real player stats** — the Stats page now computes full stats from recorded match events (no database needed): per-map and whole-series tables with K/D/A, +/-, K/D, ADR, HS%, KAST, first kills/deaths, trade kills, multi-kills, clutches (1vX), utility damage, enemies flashed, MVPs, and HLTV-1.0 rating. Click any player for their cross-match record. CSV export included. Works for every match with live events enabled — including unfinished maps (stats as of the last completed round).
+- **Input hardening** — server instance numbers are validated against the configured list everywhere they reach file paths, process control, or RCON; match filenames are whitelisted (no path traversal); demo deletion refuses anything outside the known demo folders; the event receiver now requires the per-machine shared secret on every event (anything without it gets 401), and its bind address is config-gated (`webhook.bind`, localhost by default) for future remote-server setups.
 
 ### v1.9.0
 

@@ -95,10 +95,11 @@ contextBridge.exposeInMainWorld('api', {
     command: (instance, action, arg) => ipcRenderer.invoke('gotv:command', instance, action, arg)
   },
 
-  // Stats
+  // Stats (computed from recorded match events)
   stats: {
     list: () => ipcRenderer.invoke('stats:list'),
-    load: (filename) => ipcRenderer.invoke('stats:load', filename)
+    load: (matchid) => ipcRenderer.invoke('stats:load', matchid),
+    player: (steamid) => ipcRenderer.invoke('stats:player', steamid)
   },
 
   // Logs

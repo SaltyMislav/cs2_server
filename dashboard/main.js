@@ -83,6 +83,9 @@ const logWatchers = {}; // instance -> LogWatcher, created lazily
 // Tag each incoming MatchZy event with the server instance it came from by
 // matching its matchid against the per-instance loaded-match records.
 const webhookServer = new WebhookServer({
+  // Only accept events carrying the shared secret the dashboard configures
+  // on each server at match load (matchzy_remote_log_header_*).
+  getSecret: () => getWebhookSecret(),
   decorate(event) {
     if (event.matchid == null) return event;
     const all = config.get('loadedMatches') || {};
@@ -115,7 +118,10 @@ async function ensureWebhookStarted() {
   try {
     const port = config.get('webhookPort');
     if (!port) return { success: false, error: 'Webhook port not configured' };
-    await webhookServer.start(port);
+    // Bind is config-gated: localhost by default; set webhook.bind in
+    // config.json (e.g. "0.0.0.0") to receive events from remote servers —
+    // the shared-secret check covers the wider exposure.
+    await webhookServer.start(port, config.get('webhookBind') || '127.0.0.1');
     return { success: true, port };
   } catch (err) {
     const hint = err && err.code === 'EADDRINUSE'
@@ -453,6 +459,8 @@ ipcMain.handle('instances:remove', async (_, instance) => {
 // =============================================================================
 ipcMain.handle('rcon:connect', async (_, instance) => {
   try {
+    instance = requireInstance(instance);
+    if (instance == null) return { success: false, error: 'Unknown server instance' };
     const port = config.get(`server${instance}Port`);
     const password = config.get(`server${instance}Rcon`) || '';
 
@@ -500,14 +508,17 @@ ipcMain.handle('match:list', async () => {
 });
 
 ipcMain.handle('match:load', async (_, filename) => {
+  if (!isSafeMatchFilename(filename)) return { success: false, error: 'Invalid match filename' };
   return MatchManager.loadConfig(paths.dataDir(), filename);
 });
 
 ipcMain.handle('match:save', async (_, filename, data) => {
+  if (!isSafeMatchFilename(filename)) return { success: false, error: 'Invalid match filename — use letters, digits, dot, dash, underscore, ending in .json' };
   return MatchManager.saveConfig(paths.dataDir(), filename, data);
 });
 
 ipcMain.handle('match:delete', async (_, filename) => {
+  if (!isSafeMatchFilename(filename)) return { success: false, error: 'Invalid match filename' };
   return MatchManager.deleteConfig(paths.dataDir(), filename);
 });
 
@@ -585,7 +596,25 @@ async function probeMatchZyStatus(instance) {
 
 // Ensure RCON is connected for `instance`, attempting a fresh connect if not.
 // Returns { success, error? }.
+// Instance numbers arrive from the renderer — resolve them against the
+// configured list before they reach file paths, netstat, or RCON. Returns
+// the normalized integer id, or null for anything unknown.
+function requireInstance(raw) {
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && config.listInstances().includes(n) ? n : null;
+}
+
+// Match config filenames land in fs paths and RCON commands — same rules as
+// the files the builder itself produces.
+function isSafeMatchFilename(filename) {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json$/.test(String(filename || '')) &&
+    !String(filename).includes('..');
+}
+
 async function ensureRconConnected(instance) {
+  if (requireInstance(instance) == null) {
+    return { success: false, error: 'Unknown server instance' };
+  }
   const existing = rconClients[instance];
   if (existing && existing.isConnected()) return { success: true };
   try {
@@ -764,8 +793,12 @@ function queuePush(payload) {
 ipcMain.handle('queue:get', () => getQueues());
 
 ipcMain.handle('queue:add', (_, instance, filenames) => {
+  instance = requireInstance(instance);
+  if (instance == null) return { success: false, error: 'Unknown server instance' };
   const list = getQueues()[instance] || [];
-  const names = (Array.isArray(filenames) ? filenames : [filenames]).filter(Boolean);
+  const names = (Array.isArray(filenames) ? filenames : [filenames])
+    .filter(Boolean)
+    .filter(isSafeMatchFilename);
   for (const filename of names) {
     const meta = MatchManager.loadConfig(paths.dataDir(), filename);
     list.push({
@@ -1066,6 +1099,9 @@ ipcMain.handle('match:endMatch', async (_, instance) => {
 // → poll get5_status until MatchZy confirms the load (or time out).
 async function loadMatchOnInstance(instance, filename) {
   try {
+    instance = requireInstance(instance);
+    if (instance == null) return { success: false, error: 'Unknown server instance' };
+    if (!isSafeMatchFilename(filename)) return { success: false, error: 'Invalid match filename' };
     const serverDir = config.get('serverDir');
     if (!serverDir) return { success: false, error: 'Server directory not configured' };
 
@@ -1371,24 +1407,66 @@ ipcMain.handle('history:load', (_, matchid) => {
 });
 
 // =============================================================================
-// IPC Handlers - Stats
+// IPC Handlers - Stats (computed from the per-match event history)
 // =============================================================================
 ipcMain.handle('stats:list', async () => {
-  const serverDir = config.get('serverDir');
-  if (!serverDir) return [];
-  return StatsReader.listStats(serverDir);
+  try {
+    const series = historyStore.list().map(s => {
+      // A series has stats when any of its events carries a player array —
+      // computing lazily here keeps the list fast enough at local scale.
+      const stats = StatsReader.computeSeriesStats(historyStore.readEvents(s.matchid));
+      return stats ? {
+        matchid: s.matchid,
+        startedAt: s.startedAt,
+        complete: s.complete,
+        team1: s.team1,
+        team2: s.team2,
+        team1SeriesScore: s.team1SeriesScore,
+        team2SeriesScore: s.team2SeriesScore,
+        mapsWithStats: stats.mapsPlayed
+      } : null;
+    }).filter(Boolean);
+    return { success: true, series };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
-ipcMain.handle('stats:load', async (_, filename) => {
-  const serverDir = config.get('serverDir');
-  if (!serverDir) return null;
-  return StatsReader.loadStats(serverDir, filename);
+ipcMain.handle('stats:load', async (_, matchid) => {
+  try {
+    const events = historyStore.readEvents(matchid);
+    if (events.length === 0) return { success: false, error: 'No history recorded for that match' };
+    const stats = StatsReader.computeSeriesStats(events);
+    if (!stats) return { success: false, error: 'No player stats in that match’s events (older MatchZy build?)' };
+    return { success: true, stats };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('stats:player', async (_, steamid) => {
+  try {
+    if (!/^7656119\d{10}$/.test(String(steamid))) {
+      return { success: false, error: 'Not a SteamID64' };
+    }
+    const all = historyStore.list().map(s => {
+      const stats = StatsReader.computeSeriesStats(historyStore.readEvents(s.matchid));
+      return stats ? { ...stats, matchid: s.matchid } : null;
+    });
+    const player = StatsReader.aggregatePlayer(steamid, all);
+    if (!player) return { success: false, error: 'No recorded matches for that player' };
+    return { success: true, player };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 // =============================================================================
 // IPC Handlers - Logs
 // =============================================================================
 ipcMain.handle('logs:start', async (_, instance) => {
+  instance = requireInstance(instance);
+  if (instance == null) return { success: false, error: 'Unknown server instance' };
   const serverDir = config.get('serverDir');
   if (!serverDir) return { success: false, error: 'Server directory not configured' };
 
@@ -1418,21 +1496,36 @@ ipcMain.handle('logs:stop', async (_, instance) => {
 // IPC Handlers - Demos
 // =============================================================================
 ipcMain.handle('demos:list', async (_, instance) => {
+  instance = requireInstance(instance);
   const serverDir = config.get('serverDir');
-  if (!serverDir) return [];
+  if (!serverDir || instance == null) return [];
   return DemoManager.listDemos(serverDir, instance);
 });
 
 ipcMain.handle('demos:delete', async (_, filepath) => {
-  return DemoManager.deleteDemo(filepath);
+  // The renderer sends the absolute path it got from demos:list — re-verify
+  // it points at a .dem inside one of the known demo directories before
+  // anything is unlinked.
+  const serverDir = config.get('serverDir');
+  if (!serverDir) return { success: false, error: 'Server directory not configured' };
+  const resolved = path.resolve(String(filepath || ''));
+  const csgoDir = path.resolve(path.join(serverDir, 'game', 'csgo'));
+  const allowedRoots = ['demos', 'MatchZy', 'replays'].map(d => path.join(csgoDir, d) + path.sep);
+  const inAllowed = allowedRoots.some(root => resolved.startsWith(root));
+  if (!inAllowed || !resolved.toLowerCase().endsWith('.dem')) {
+    return { success: false, error: 'Refusing to delete: not a demo file inside the demo folders' };
+  }
+  return DemoManager.deleteDemo(resolved);
 });
 
 ipcMain.handle('demos:openFolder', async (_, instance) => {
+  instance = requireInstance(instance);
+  if (instance == null) return { success: false, error: 'Unknown server instance' };
   const serverDir = config.get('serverDir');
-  if (!serverDir) return;
+  if (!serverDir) return { success: false, error: 'Server directory not configured' };
   const { shell } = require('electron');
-  const demosDir = path.join(serverDir, 'game', 'csgo', 'demos', `server${instance}`);
-  shell.openPath(demosDir);
+  const err = await shell.openPath(path.join(serverDir, 'game', 'csgo', 'demos', `server${instance}`));
+  return err ? { success: false, error: err } : { success: true };
 });
 
 // =============================================================================
@@ -1465,11 +1558,12 @@ ipcMain.handle('backups:restore', async (_, instance, filename) => {
   }
 });
 
-ipcMain.handle('backups:openFolder', () => {
+ipcMain.handle('backups:openFolder', async () => {
   const serverDir = config.get('serverDir');
-  if (!serverDir) return;
+  if (!serverDir) return { success: false, error: 'Server directory not configured' };
   const { shell } = require('electron');
-  shell.openPath(path.join(serverDir, 'game', 'csgo', 'MatchZyDataBackup'));
+  const err = await shell.openPath(path.join(serverDir, 'game', 'csgo', 'MatchZyDataBackup'));
+  return err ? { success: false, error: err } : { success: true };
 });
 
 // =============================================================================

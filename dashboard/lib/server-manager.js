@@ -18,7 +18,15 @@ class ServerManager {
     this.config = config;
   }
 
+  // Instance ids reach file paths and taskkill — never act on one that
+  // isn't in config.json.
+  _valid(instance) {
+    const n = parseInt(instance, 10);
+    return Number.isFinite(n) && this.config.listInstances().includes(n);
+  }
+
   async start(instance) {
+    if (!this._valid(instance)) throw new Error('Unknown server instance');
     const serverDir = this.config.get('serverDir');
     if (!serverDir) throw new Error('Server directory not configured. Go to Settings first.');
 
@@ -110,6 +118,7 @@ class ServerManager {
   }
 
   async stop(instance) {
+    if (!this._valid(instance)) throw new Error('Unknown server instance');
     const status = await this.getStatus(instance);
     if (!status.running) {
       this.config.set(`server${instance}Pid`, 0);
@@ -125,6 +134,7 @@ class ServerManager {
   }
 
   async getStatus(instance) {
+    if (!this._valid(instance)) return { running: false, pid: 0, instance };
     const fileConfig = loadServerConfig();
     const instConfig = (fileConfig.instances && fileConfig.instances[String(instance)]) || {};
     const port = this.config.get(`server${instance}Port`) || instConfig.port;
