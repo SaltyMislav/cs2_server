@@ -44,7 +44,18 @@ contextBridge.exposeInMainWorld('api', {
     getLoadedAll: () => ipcRenderer.invoke('match:getLoadedAll'),
     clearLoaded: (instance) => ipcRenderer.invoke('match:clearLoaded', instance),
     endMatch: (instance) => ipcRenderer.invoke('match:endMatch', instance),
-    adminCommand: (instance, action, arg) => ipcRenderer.invoke('match:adminCommand', instance, action, arg)
+    adminCommand: (instance, action, arg) => ipcRenderer.invoke('match:adminCommand', instance, action, arg),
+    // Typed match-event push: fires for every MatchZy event with a resolved
+    // server instance, carrying the folded live snapshot (scores/phase).
+    onEvent: (callback) => {
+      ipcRenderer.on('match:event', (_, data) => callback(data));
+    }
+  },
+
+  // Match history (event timelines + series summaries)
+  history: {
+    list: () => ipcRenderer.invoke('history:list'),
+    load: (matchid) => ipcRenderer.invoke('history:load', matchid)
   },
 
   // Team Library

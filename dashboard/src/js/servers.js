@@ -150,6 +150,19 @@ registerPage('servers', {
       actions[btn.dataset.act]?.();
     });
 
+    // Live score/phase pushes update the match line the moment an event
+    // arrives — the 5s poll below only reconciles process status.
+    window.api.match.onEvent(({ instance, live }) => {
+      const info = this._loaded && this._loaded[instance];
+      if (!info || !live || String(live.matchid) !== String(info.matchid)) return;
+      const merged = { ...info };
+      if (live.phase) merged.phase = live.phase;
+      if (live.team1Score != null) merged.team1Score = live.team1Score;
+      if (live.team2Score != null) merged.team2Score = live.team2Score;
+      this._loaded[instance] = merged;
+      this.updateMatchUI(instance, merged);
+    });
+
     await this.renderCards();
     await this.refreshAll();
     this._interval = setInterval(() => this.refreshAll(), 5000);
@@ -262,8 +275,10 @@ registerPage('servers', {
       }
     }
 
-    // Loaded-match display (per instance)
+    // Loaded-match display (per instance); kept as the baseline that
+    // match-event pushes patch between polls.
     const loaded = await window.api.match.getLoadedAll();
+    this._loaded = loaded;
     for (const inst of this._instances) {
       this.updateMatchUI(inst, loaded[inst]);
     }

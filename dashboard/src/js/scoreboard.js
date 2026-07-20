@@ -53,10 +53,15 @@ registerPage('scoreboard', {
       document.getElementById('webhook-events').innerHTML = '<div class="empty-state"><p>No events</p></div>';
     };
 
-    // Listen for webhook events
-    window.api.webhook.onEvent((event) => {
-      this.addWebhookEvent(event);
-      this.refresh();
+    // Raw feed of every event (the list at the bottom of the page).
+    window.api.webhook.onEvent((event) => this.addWebhookEvent(event));
+
+    // Score/phase changes arrive as typed pushes carrying a folded live
+    // snapshot — patch the scoreboard straight from the event instead of
+    // re-probing the server over RCON on every round.
+    window.api.match.onEvent(({ instance, event, live }) => {
+      if (instance !== this._currentInstance) return;
+      this._applyLive(event, live);
     });
 
     await this.refresh();
@@ -98,6 +103,8 @@ registerPage('scoreboard', {
     const result = await window.api.scoreboard.getMatch(instance);
     const container = document.getElementById('scoreboard-content');
     if (!container || instance !== this._currentInstance) return;
+    // Baseline for event-push patches (_applyLive) until the next probe.
+    this._lastResult = { instance, result };
 
     if (!result.success) {
       container.innerHTML = `
@@ -115,6 +122,34 @@ registerPage('scoreboard', {
       result.live, result.stored, meta, result.players || [], result.expected || null
     );
     this._maybeCheckinToast(result.stored, result.players || [], result.expected || null);
+  },
+
+  // Patch the scoreboard from a typed event's live snapshot. No RCON — the
+  // last probed result is the baseline and the event supplies what changed.
+  // The 10s poll (and the probes triggered on series start/end below, which
+  // change the roster) keep the baseline honest.
+  _applyLive(event, live) {
+    const cached = this._lastResult;
+    if (!cached || cached.instance !== this._currentInstance || !cached.result.success) {
+      this.refresh();
+      return;
+    }
+    const type = event && (event.type || event.event);
+    if (type === 'series_start' || type === 'series_end' || type === 'going_live') {
+      this.refresh(); // roster/phase structure changed — background re-sync
+    }
+    if (!live) return;
+    const merged = { ...(cached.result.live || {}) };
+    for (const k of ['matchid', 'phase', 'team1', 'team2', 'team1Score', 'team2Score', 'team1Series', 'team2Series']) {
+      if (live[k] != null) merged[k] = live[k];
+    }
+    cached.result.live = merged;
+    const container = document.getElementById('scoreboard-content');
+    if (!container) return;
+    const meta = cached.result.statusRaw ? this.parseStatusMeta(cached.result.statusRaw) : {};
+    container.innerHTML = this.renderScoreboard(
+      merged, cached.result.stored, meta, cached.result.players || [], cached.result.expected || null
+    );
   },
 
   // hostname/map only — the player roster comes from the structured
