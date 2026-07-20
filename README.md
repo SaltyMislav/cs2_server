@@ -16,7 +16,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
 - **Map Veto** - Automated veto system via MatchZy
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
-- **Live Scoreboard** - Real-time scores via RCON polling and webhook events
+- **Live Scoreboard** - Real-time scores via RCON polling and webhook events, with team check-in chips (expected roster vs connected)
 - **RCON Console** - Send commands to any server from the dashboard
 - **Pause System** - Tactical timeouts (4 per team, 30s) + admin technical pauses
 - **Round Replay** - Every round is backed up automatically; replay any past round of any match from the dashboard
@@ -27,7 +27,8 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Practice Mode** - Grenade trajectories, infinite ammo, respawn
 - **GOTV** - Configurable delay, spectator slots, auto-record
 - **Coach Support** - Dedicated coach slots per team
-- **Webhook Support** - Built-in local receiver + external API forwarding
+- **Webhook Support** - Match events wired automatically on load; forward to Discord (formatted embeds) or any external API
+- **Production Panel** - Copy player/GOTV connect strings, set GOTV delay per server
 - **System Monitoring** - CPU/memory usage per server instance
 - **Centralized Config** - All settings in a single `config.json` (gitignored)
 
@@ -84,6 +85,25 @@ git push origin v1.1.1
 ```
 
 ## Changelog
+
+### v1.6.0
+
+- **Live match events, wired automatically** — loading a match now points MatchZy's event system (`matchzy_remote_log_url`) at the dashboard's local receiver and starts the receiver on demand; events also persist to `webhook-events.jsonl` and are tagged with the server they came from. Previously the receiver existed but MatchZy was never configured to send to it.
+- **Discord / external forwarding** — the Webhooks page forwards selected events (series start, going live, round end, map result, series end) to any URL: Discord webhook URLs get formatted score embeds, other endpoints get raw event JSON. Includes a "Send Test Event" button.
+- **Scoreboard: real rosters + team check-in** — players now come from the same SteamID64-precise source as the match builder (names with spaces no longer truncated); expected rosters from the loaded match config are shown as check-in chips with per-team ready counts and a toast when everyone is connected.
+- **Production panel on server cards** — copy-paste player connect and GOTV connect strings (built from your LAN IP, ports, and password), plus GOTV delay control and `tv_status` without opening the RCON console.
+- **CS2 build update detection** — the Setup page's version card now also asks Steam whether the installed CS2 server build is current (the same check behind "Your server is out of date") with a one-click update that re-patches gameinfo.gi.
+- **Wizard: Play Mode step** — first-run setup now covers LAN vs Internet mode and per-server GSLT tokens, validates the webhook port, and enables live events by default.
+
+### v1.5.0
+
+- **Online play** — per-server GSLT tokens (`+sv_setsteamaccount`) and a LAN/Internet network-mode setting (`sv_lan`), honored by both the dashboard launcher and the start scripts. See docs/NETWORK_SETTINGS.md "Internet Play".
+
+### v1.4.0
+
+- **Multi-server support** — run any number of server instances from one CS2 install; add/remove servers from the dashboard, ports auto-assigned, every page renders per-instance.
+- **Admins & Roles editor** — role presets (Head Admin, Match Admin, Observer, Custom) in Settings; saving regenerates all deployed admin files and live-reloads them on running servers.
+- One-time config.json reset (with backup) for the new instances schema.
 
 ### v1.3.0
 

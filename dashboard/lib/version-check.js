@@ -1,4 +1,6 @@
 const https = require('https');
+const fs = require('fs');
+const path = require('path');
 
 const UA = 'cs2-tournament-dashboard';
 // Where dashboard releases live — used for the "new dashboard version"
@@ -77,6 +79,51 @@ class VersionCheck {
     return { version, url: rel.html_url || this.dashboardReleasesUrl() };
   }
 
+  // Installed CS2 server build info, read from disk (no network):
+  // steam.inf carries the version Steam's UpToDateCheck understands,
+  // appmanifest_730.acf the SteamCMD buildid shown in install logs.
+  // -> { serverVersion, patchVersion, buildid } (fields null when unreadable)
+  static readCs2Installed(serverDir) {
+    const out = { serverVersion: null, patchVersion: null, buildid: null };
+    if (!serverDir) return out;
+    try {
+      const inf = fs.readFileSync(path.join(serverDir, 'game', 'csgo', 'steam.inf'), 'utf8');
+      const sv = inf.match(/^ServerVersion=(\d+)/m);
+      const pv = inf.match(/^PatchVersion=([\d.]+)/m);
+      if (sv) out.serverVersion = sv[1];
+      if (pv) out.patchVersion = pv[1];
+    } catch { /* not installed / unreadable */ }
+    try {
+      const acf = fs.readFileSync(path.join(serverDir, 'steamapps', 'appmanifest_730.acf'), 'utf8');
+      const m = acf.match(/"buildid"\s+"(\d+)"/);
+      if (m) out.buildid = m[1];
+    } catch { /* manifest lives next to steamapps only for steamcmd installs */ }
+    return out;
+  }
+
+  // Ask Steam whether the installed CS2 build is current. This is the same
+  // check the game server itself performs ("Your server is out of date").
+  // -> { installed: {..}, upToDate, requiredVersion, message }
+  static async checkCs2(serverDir) {
+    const installed = this.readCs2Installed(serverDir);
+    if (!installed.serverVersion) {
+      throw new Error('steam.inf not found — is the CS2 server installed?');
+    }
+    const data = await this.fetchJson(
+      `https://api.steampowered.com/ISteamApps/UpToDateCheck/v1/?appid=730&version=${installed.serverVersion}`
+    );
+    const r = data && data.response;
+    if (!r || r.success !== true) {
+      throw new Error((r && r.error) || 'Steam UpToDateCheck returned no result');
+    }
+    return {
+      installed,
+      upToDate: !!r.up_to_date,
+      requiredVersion: r.required_version != null ? String(r.required_version) : null,
+      message: r.message || null
+    };
+  }
+
   // -> { version: '0.8.15' }
   static async latestMatchZy() {
     const rel = await this.fetchJson('https://api.github.com/repos/shobhit-pathak/MatchZy/releases/latest');
@@ -87,10 +134,33 @@ class VersionCheck {
 
   /**
    * @param pinned { metamodVersion, metamodBuild, cssVersion, matchzyVersion }
+   * @param [serverDir] when set, the CS2 server build itself is checked too
    * @returns [{ id, name, pinned, latest, updateAvailable, error? }]
    */
-  static async checkAll(pinned) {
+  static async checkAll(pinned, serverDir) {
     const results = [];
+
+    if (serverDir) {
+      const installedLabel = () => {
+        const i = this.readCs2Installed(serverDir);
+        return i.patchVersion ? `${i.patchVersion}${i.buildid ? ` (build ${i.buildid})` : ''}` : 'not installed';
+      };
+      try {
+        const cs2 = await this.checkCs2(serverDir);
+        results.push({
+          id: 'cs2',
+          name: 'CS2 Dedicated Server',
+          pinned: `${cs2.installed.patchVersion || cs2.installed.serverVersion}${cs2.installed.buildid ? ` (build ${cs2.installed.buildid})` : ''}`,
+          latest: cs2.upToDate ? null : (cs2.requiredVersion || 'newer build'),
+          updateAvailable: !cs2.upToDate,
+          // CS2 has no pin to rewrite — the fix is running the installer's
+          // cs2 task (which also re-patches gameinfo.gi). The UI keys off id.
+          message: cs2.message
+        });
+      } catch (err) {
+        results.push({ id: 'cs2', name: 'CS2 Dedicated Server', pinned: installedLabel(), error: err.message });
+      }
+    }
 
     try {
       const mm = await this.latestMetamod();

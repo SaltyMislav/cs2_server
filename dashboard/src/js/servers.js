@@ -56,6 +56,36 @@ registerPage('servers', {
         <div class="server-match" id="server${inst}-match">
           <span>Match: <em>none loaded</em></span>
         </div>
+        <div class="server-connect" id="server${inst}-connect"></div>
+      </div>
+    `;
+  },
+
+  _esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[c]));
+  },
+
+  // Production panel: copy-paste connect strings for players and casters,
+  // plus GOTV delay/status without opening the RCON console.
+  _connectHtml(inst) {
+    const p = this._ports[inst] || {};
+    const host = this._lanIp || '127.0.0.1';
+    const player = `connect ${host}:${p.game}${p.pass ? `; password ${p.pass}` : ''}`;
+    const gotv = `connect ${host}:${p.tv}`;
+    return `
+      <div class="match-controls" style="align-items:center">
+        <button class="btn btn-secondary btn-sm" data-copy="${encodeURIComponent(player)}"
+                title="${this._esc(player)}">Copy Connect</button>
+        <button class="btn btn-secondary btn-sm" data-copy="${encodeURIComponent(gotv)}"
+                title="${this._esc(gotv)} — GOTV spectator connect">Copy GOTV</button>
+        <input type="number" class="form-input restore-input" id="tv-delay-${inst}"
+               placeholder="delay s" min="0" max="600" title="GOTV broadcast delay in seconds (105 = competitive standard)">
+        <button class="btn btn-secondary btn-sm" data-gotv="delay" data-instance="${inst}"
+                title="tv_delay — apply the broadcast delay">Set Delay</button>
+        <button class="btn btn-secondary btn-sm" data-gotv="status" data-instance="${inst}"
+                title="tv_status — GOTV state and spectator count">GOTV Status</button>
       </div>
     `;
   },
@@ -68,11 +98,17 @@ registerPage('servers', {
     for (const inst of this._instances) {
       this._ports[inst] = {
         game: await window.api.config.get(`server${inst}Port`),
-        tv: await window.api.config.get(`server${inst}TvPort`)
+        tv: await window.api.config.get(`server${inst}TvPort`),
+        pass: await window.api.config.get(`server${inst}Password`) || ''
       };
     }
+    this._lanIp = await window.api.app.getLanIp();
     const grid = document.getElementById('server-cards');
     if (grid) grid.innerHTML = this._instances.map(inst => this._cardHtml(inst)).join('');
+    for (const inst of this._instances) {
+      const el = document.getElementById(`server${inst}-connect`);
+      if (el) el.innerHTML = this._connectHtml(inst);
+    }
     this._matchSig = {}; // DOM was rebuilt — force match panels to re-render
   },
 
@@ -87,6 +123,20 @@ registerPage('servers', {
     document.getElementById('add-server').onclick = () => this.addServer();
 
     document.getElementById('server-cards').addEventListener('click', (e) => {
+      const copyBtn = e.target.closest('button[data-copy]');
+      if (copyBtn) {
+        const text = decodeURIComponent(copyBtn.dataset.copy);
+        navigator.clipboard.writeText(text).then(
+          () => showToast(`Copied: ${text}`, 'success'),
+          () => showToast('Copy failed', 'danger')
+        );
+        return;
+      }
+      const gotvBtn = e.target.closest('button[data-gotv]');
+      if (gotvBtn) {
+        this.gotvCmd(parseInt(gotvBtn.dataset.instance, 10), gotvBtn.dataset.gotv);
+        return;
+      }
       const btn = e.target.closest('button[data-act]');
       if (!btn) return;
       const inst = parseInt(btn.dataset.instance, 10);
@@ -309,6 +359,25 @@ registerPage('servers', {
         const input = document.getElementById(`restore-round-${instance}`);
         if (input) input.value = '';
       }
+    } else {
+      showToast(`Failed: ${result.error}`, 'danger');
+    }
+  },
+
+  async gotvCmd(instance, action) {
+    let arg;
+    if (action === 'delay') {
+      const input = document.getElementById(`tv-delay-${instance}`);
+      arg = input ? input.value.trim() : '';
+      if (!arg) {
+        showToast('Enter a GOTV delay in seconds first', 'danger');
+        return;
+      }
+    }
+    const result = await window.api.gotv.command(instance, action, arg);
+    if (result.success) {
+      const detail = (result.response || '').trim().split('\n').slice(0, 3).join(' · ');
+      showToast(`Server ${instance}: ${result.command}${detail ? ` — ${detail.slice(0, 160)}` : ''}`, 'success');
     } else {
       showToast(`Failed: ${result.error}`, 'danger');
     }

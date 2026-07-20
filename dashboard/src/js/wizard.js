@@ -8,7 +8,7 @@ registerPage('wizard', {
   _finished: false,
   _instances: [],
 
-  STEPS: ['Server Directory', 'Names & Passwords', 'Ports', 'Admin', 'Finish'],
+  STEPS: ['Server Directory', 'Names & Passwords', 'Play Mode', 'Ports', 'Admin', 'Finish'],
 
   render() {
     return `
@@ -46,16 +46,42 @@ registerPage('wizard', {
         </div>
 
         <div id="wstep-2" class="hidden">
+          <h3 class="mb-8">Where do players connect from?</h3>
+          <p class="text-muted mb-16" style="font-size:12px">
+            LAN keeps everything on your local network — no Steam registration needed.
+            Internet mode registers each server with Steam so anyone can connect.
+          </p>
+          <div class="form-group">
+            <select class="form-select" id="w-lanmode" style="width:360px">
+              <option value="1">LAN only (sv_lan 1)</option>
+              <option value="0">Internet (sv_lan 0 — requires a GSLT per server)</option>
+            </select>
+          </div>
+          <div id="w-gslt-section" class="hidden">
+            <p class="text-muted mb-8" style="font-size:12px">
+              Each server needs its own free GSLT token: create them at
+              <strong>steamcommunity.com/dev/managegameservers</strong> (App ID <strong>730</strong>).
+              Also forward each server's game + GOTV UDP ports on your router.
+            </p>
+            <div id="w-gslt-fields"><!-- one row per configured server --></div>
+          </div>
+        </div>
+
+        <div id="wstep-3" class="hidden">
           <h3 class="mb-8">Ports</h3>
           <p class="text-muted mb-16" style="font-size:12px">
             Defaults work for almost everyone. Each server needs a game port and a GOTV port (UDP).
+            The webhook port feeds live match events to the dashboard (TCP, local only).
           </p>
           <div id="w-servers-ports"><!-- one row per configured server --></div>
+          <div class="form-row">
+            <div class="form-group"><label>Webhook Port (live match events)</label><input type="number" class="form-input" id="w-webhookport"></div>
+          </div>
           <button class="btn btn-secondary btn-sm" id="w-checkports">Check availability</button>
           <div id="w-ports-status" class="text-muted" style="font-size:12px;margin-top:8px"></div>
         </div>
 
-        <div id="wstep-3" class="hidden">
+        <div id="wstep-4" class="hidden">
           <h3 class="mb-8">Head admin</h3>
           <p class="text-muted mb-16" style="font-size:12px">
             Paste your SteamID64 or Steam profile URL. You get full in-game admin (flag z)
@@ -68,7 +94,7 @@ registerPage('wizard', {
           </div>
         </div>
 
-        <div id="wstep-4" class="hidden">
+        <div id="wstep-5" class="hidden">
           <h3 class="mb-8">Review</h3>
           <div id="w-review"></div>
         </div>
@@ -114,6 +140,10 @@ registerPage('wizard', {
       }
     };
     document.getElementById('w-checkports').onclick = () => this.checkPorts();
+    document.getElementById('w-lanmode').onchange = () => {
+      document.getElementById('w-gslt-section').classList.toggle(
+        'hidden', document.getElementById('w-lanmode').value === '1');
+    };
 
     await this.loadDefaults();
     this.showStep(0);
@@ -152,6 +182,12 @@ registerPage('wizard', {
         <div class="form-group"><label>Server ${inst} GOTV Port</label><input type="number" class="form-input" id="w-tvport${inst}"></div>
       </div>
     `).join('');
+    document.getElementById('w-gslt-fields').innerHTML = this._instances.map(inst => `
+      <div class="form-group">
+        <label>Server ${inst} GSLT Token</label>
+        <input type="text" class="form-input" id="w-gslt${inst}" placeholder="paste token — leave blank to fill in later in Settings">
+      </div>
+    `).join('');
 
     const setVal = (id, v) => { document.getElementById(id).value = v == null ? '' : v; };
     setVal('w-serverdir', s.serverDir || '');
@@ -161,7 +197,12 @@ registerPage('wizard', {
       setVal(`w-rcon${inst}`, s[`server${inst}Rcon`] || '');
       setVal(`w-port${inst}`, s[`server${inst}Port`] || 27015 + (inst - 1) * 10);
       setVal(`w-tvport${inst}`, s[`server${inst}TvPort`] || 27020 + (inst - 1) * 10);
+      setVal(`w-gslt${inst}`, s[`server${inst}Gslt`] || '');
     }
+    setVal('w-webhookport', s.webhookPort || 27080);
+    const lanmodeEl = document.getElementById('w-lanmode');
+    lanmodeEl.value = s.lanMode === false ? '0' : '1';
+    document.getElementById('w-gslt-section').classList.toggle('hidden', lanmodeEl.value === '1');
   },
 
   showStep(i) {
@@ -177,8 +218,8 @@ registerPage('wizard', {
     document.getElementById('w-next').textContent =
       this._step === this.STEPS.length - 1 ? 'Save & Finish' : 'Next';
 
-    if (this._step === 2) this.checkPorts();
-    if (this._step === 4) this.buildReview();
+    if (this._step === 3) this.checkPorts();
+    if (this._step === 5) this.buildReview();
   },
 
   async checkServerDir() {
@@ -200,7 +241,8 @@ registerPage('wizard', {
     return this._instances.flatMap(inst => [
       [`Server ${inst} game`, `w-port${inst}`],
       [`Server ${inst} GOTV`, `w-tvport${inst}`]
-    ]).map(([label, id]) => ({ label, id, value: parseInt(document.getElementById(id).value, 10) || 0 }));
+    ]).concat([['Webhook', 'w-webhookport']])
+      .map(([label, id]) => ({ label, id, value: parseInt(document.getElementById(id).value, 10) || 0 }));
   },
 
   async checkPorts() {
@@ -235,7 +277,7 @@ registerPage('wizard', {
         if (!el.value.trim()) el.value = this._genPassword();
       }
     }
-    if (this._step === 2) {
+    if (this._step === 3) {
       const ports = this._portFields();
       if (ports.some(p => !p.value)) {
         showToast('All ports are required', 'danger');
@@ -246,7 +288,7 @@ registerPage('wizard', {
         return;
       }
     }
-    if (this._step === 3) {
+    if (this._step === 4) {
       const raw = document.getElementById('w-admin-id').value.trim();
       if (raw) {
         const m = raw.match(/7656119\d{10}/);
@@ -268,13 +310,21 @@ registerPage('wizard', {
   _collect() {
     const val = (id) => document.getElementById(id).value.trim();
     const num = (id) => parseInt(document.getElementById(id).value, 10) || 0;
-    const settings = { serverDir: val('w-serverdir') };
+    const settings = {
+      serverDir: val('w-serverdir'),
+      lanMode: document.getElementById('w-lanmode').value === '1',
+      webhookPort: num('w-webhookport') || 27080,
+      // Live events power the scoreboard and forwarder — on by default for
+      // wizard-configured setups.
+      webhookEnabled: true
+    };
     for (const inst of this._instances) {
       settings[`server${inst}Hostname`] = val(`w-host${inst}`);
       settings[`server${inst}Password`] = val(`w-pass${inst}`);
       settings[`server${inst}Rcon`] = val(`w-rcon${inst}`);
       settings[`server${inst}Port`] = num(`w-port${inst}`);
       settings[`server${inst}TvPort`] = num(`w-tvport${inst}`);
+      settings[`server${inst}Gslt`] = val(`w-gslt${inst}`);
     }
     return {
       settings,
@@ -291,12 +341,20 @@ registerPage('wizard', {
       row(`Server ${inst}`, `${s[`server${inst}Hostname`]} — port ${s[`server${inst}Port`]}, GOTV ${s[`server${inst}TvPort`]}${s[`server${inst}Password`] ? ', join password set' : ', open'}`)
     ).join('');
     const allRconSet = this._instances.every(inst => s[`server${inst}Rcon`]);
+    const gsltMissing = this._instances.filter(inst => !s[`server${inst}Gslt`]);
+    const networkRow = s.lanMode
+      ? 'LAN only (sv_lan 1)'
+      : `Internet (sv_lan 0)${gsltMissing.length
+          ? ` — GSLT missing for server ${gsltMissing.join(', ')} (add in Settings before starting)`
+          : ' — GSLT set for every server'}`;
     document.getElementById('w-review').innerHTML = `
       <table class="table">
         <tbody>
           ${row('Server directory', s.serverDir + (this._hasCs2 ? ' (CS2 installed)' : ' (CS2 will be installed)'))}
           ${serverRows}
+          ${row('Network mode', networkRow)}
           ${row('RCON passwords', allRconSet ? 'set (shown in Settings)' : 'MISSING')}
+          ${row('Live events', `webhook receiver on port ${s.webhookPort}, auto-started`)}
           ${row('Head admin', d.adminSteamId ? `${d.adminSteamId}${d.adminName ? ` (${d.adminName})` : ''}` : 'none — add later in config.json')}
         </tbody>
       </table>
