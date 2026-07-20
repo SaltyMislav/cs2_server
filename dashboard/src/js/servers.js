@@ -23,7 +23,9 @@ registerPage('servers', {
           <button class="btn btn-secondary" id="start-all">Start All</button>
           <button class="btn btn-secondary" id="stop-all">Stop All</button>
           <button class="btn btn-primary" id="add-server">＋ Add Server</button>
+          <button class="btn btn-success" id="batch-start" title="Start every server that has a queue and no match loaded, and load its first queued match">▶ Start Round</button>
         </div>
+        <div id="batch-log" class="hidden mt-8" style="max-height:220px;overflow-y:auto;font-family:var(--font-mono);font-size:12px;background:var(--bg-tertiary);border-radius:6px;padding:8px 10px"></div>
       </div>
 
       <div id="server-alert"></div>
@@ -56,9 +58,40 @@ registerPage('servers', {
         <div class="server-match" id="server${inst}-match">
           <span>Match: <em>none loaded</em></span>
         </div>
+        <div class="server-queue" id="server${inst}-queue"></div>
         <div class="server-connect" id="server${inst}-connect"></div>
       </div>
     `;
+  },
+
+  // Ordered list of queued matches with reorder/skip controls. Queue on a
+  // config from the Matches page or the round generator.
+  _queueHtml(inst) {
+    const esc = (v) => this._esc(v);
+    const list = (this._queues && this._queues[inst]) || [];
+    if (list.length === 0) return '';
+    const rows = list.map((q, i) => `
+      <div style="display:flex;align-items:center;gap:6px;font-size:12px;padding:2px 0">
+        <span class="text-muted" style="width:16px;text-align:right">${i + 1}.</span>
+        <span style="flex:1" title="${esc(q.filename)}">${esc(q.team1)} vs ${esc(q.team2)}${q.numMaps ? ` <span class="text-muted">(Bo${esc(q.numMaps)})</span>` : ''}</span>
+        <button class="btn btn-secondary btn-sm" data-queue-move="-1" data-instance="${inst}" data-index="${i}" title="Move up"${i === 0 ? ' disabled' : ''}>▲</button>
+        <button class="btn btn-secondary btn-sm" data-queue-move="1" data-instance="${inst}" data-index="${i}" title="Move down"${i === list.length - 1 ? ' disabled' : ''}>▼</button>
+        <button class="btn btn-danger btn-sm" data-queue-remove data-instance="${inst}" data-index="${i}" title="Remove from queue">✕</button>
+      </div>`).join('');
+    return `
+      <div class="server-players">
+        <h4>Queue (${list.length})</h4>
+        ${rows}
+        <button class="btn btn-secondary btn-sm mt-8" data-queue-next="${inst}" title="Start the server if needed and load the first queued match">Load next</button>
+      </div>`;
+  },
+
+  async refreshQueues(queues) {
+    this._queues = queues || await window.api.queue.get();
+    for (const inst of this._instances) {
+      const el = document.getElementById(`server${inst}-queue`);
+      if (el) el.innerHTML = this._queueHtml(inst);
+    }
   },
 
   _esc(v) {
@@ -122,7 +155,37 @@ registerPage('servers', {
     };
     document.getElementById('add-server').onclick = () => this.addServer();
 
-    document.getElementById('server-cards').addEventListener('click', (e) => {
+    document.getElementById('batch-start').onclick = () => this.batchStart();
+
+    document.getElementById('server-cards').addEventListener('click', async (e) => {
+      const moveBtn = e.target.closest('button[data-queue-move]');
+      if (moveBtn) {
+        await window.api.queue.move(
+          parseInt(moveBtn.dataset.instance, 10),
+          parseInt(moveBtn.dataset.index, 10),
+          parseInt(moveBtn.dataset.queueMove, 10)
+        );
+        return; // queue:changed push re-renders
+      }
+      const removeBtn = e.target.closest('button[data-queue-remove]');
+      if (removeBtn) {
+        await window.api.queue.remove(
+          parseInt(removeBtn.dataset.instance, 10),
+          parseInt(removeBtn.dataset.index, 10)
+        );
+        return;
+      }
+      const nextBtn = e.target.closest('button[data-queue-next]');
+      if (nextBtn) {
+        const inst = parseInt(nextBtn.dataset.queueNext, 10);
+        nextBtn.disabled = true;
+        showToast(`Loading next queued match on Server ${inst}…`, 'info');
+        const res = await window.api.queue.loadNext(inst);
+        if (res.success) showToast(`Loaded ${res.loaded.team1} vs ${res.loaded.team2} on Server ${inst}`, 'success');
+        else showToast(`Failed: ${res.error}`, 'danger');
+        this.refreshAll();
+        return;
+      }
       const copyBtn = e.target.closest('button[data-copy]');
       if (copyBtn) {
         const text = decodeURIComponent(copyBtn.dataset.copy);
@@ -148,6 +211,19 @@ registerPage('servers', {
         remove: () => this.removeServer(inst)
       };
       actions[btn.dataset.act]?.();
+    });
+
+    // Queue panels re-render on every queue change; batch progress streams
+    // into the console under Quick Actions.
+    window.api.queue.onChanged((queues) => this.refreshQueues(queues));
+    window.api.queue.onBatchLog(({ instance, message }) => {
+      const log = document.getElementById('batch-log');
+      if (!log) return;
+      log.classList.remove('hidden');
+      const line = document.createElement('div');
+      line.textContent = `[Server ${instance}] ${message}`;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
     });
 
     // Live score/phase pushes update the match line the moment an event
@@ -293,6 +369,29 @@ registerPage('servers', {
     for (const inst of this._instances) {
       this.updateMatchUI(inst, loaded[inst]);
     }
+
+    await this.refreshQueues();
+  },
+
+  // Batch start: fire the IPC and let batch:log lines narrate progress.
+  async batchStart() {
+    const proceed = await showConfirm(
+      'Start every server that has a queued match and nothing loaded, and load its first queued match?',
+      { title: 'Start round', confirmLabel: 'Start Round' }
+    );
+    if (!proceed) return;
+    const log = document.getElementById('batch-log');
+    if (log) { log.innerHTML = ''; log.classList.remove('hidden'); }
+    const res = await window.api.queue.batchStart();
+    if (!res.success) {
+      showToast(res.error, 'danger');
+      return;
+    }
+    const ok = res.results.filter(r => r.success).length;
+    const failed = res.results.filter(r => !r.success);
+    showToast(`Round started: ${ok}/${res.results.length} server(s) loaded`, failed.length ? 'danger' : 'success');
+    for (const f of failed) showToast(`Server ${f.instance}: ${f.error}`, 'danger');
+    this.refreshAll();
   },
 
   updateMatchUI(instance, info) {

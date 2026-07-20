@@ -21,6 +21,8 @@ const Notifier = require('./lib/notifier');
 const EventDispatcher = require('./lib/event-dispatcher');
 const HistoryStore = require('./lib/history-store');
 const RulesManager = require('./lib/rules-manager');
+const RoundGenerator = require('./lib/round-generator');
+const MapPool = require('./lib/map-pool');
 
 const crypto = require('crypto');
 const { execSync: execSyncMain } = require('child_process');
@@ -735,6 +737,225 @@ setInterval(async () => {
 
 ipcMain.handle('supervisor:restartAndRestore', async (_, instance) => {
   return restartAndRestore(instance);
+});
+
+// =============================================================================
+// Match queue. Each server has an ordered list of match configs to play;
+// series_end marks the current one done and offers (or auto-loads) the next.
+// Runtime state in the electron-store, beside loadedMatches.
+// =============================================================================
+function getQueues() {
+  return config.get('matchQueue') || {};
+}
+function setQueue(instance, list) {
+  const all = getQueues();
+  if (list && list.length > 0) all[instance] = list;
+  else delete all[instance];
+  config.set('matchQueue', all);
+}
+
+function queuePush(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('queue:changed', getQueues());
+    if (payload) mainWindow.webContents.send('queue:event', payload);
+  }
+}
+
+ipcMain.handle('queue:get', () => getQueues());
+
+ipcMain.handle('queue:add', (_, instance, filenames) => {
+  const list = getQueues()[instance] || [];
+  const names = (Array.isArray(filenames) ? filenames : [filenames]).filter(Boolean);
+  for (const filename of names) {
+    const meta = MatchManager.loadConfig(paths.dataDir(), filename);
+    list.push({
+      filename,
+      team1: (meta.success && meta.data.team1 && meta.data.team1.name) || 'Team 1',
+      team2: (meta.success && meta.data.team2 && meta.data.team2.name) || 'Team 2',
+      numMaps: (meta.success && meta.data.num_maps) || null,
+      addedAt: Date.now()
+    });
+  }
+  setQueue(instance, list);
+  queuePush();
+  return { success: true, length: list.length };
+});
+
+ipcMain.handle('queue:remove', (_, instance, index) => {
+  const list = getQueues()[instance] || [];
+  if (index < 0 || index >= list.length) return { success: false, error: 'No such queue entry' };
+  list.splice(index, 1);
+  setQueue(instance, list);
+  queuePush();
+  return { success: true };
+});
+
+ipcMain.handle('queue:move', (_, instance, index, delta) => {
+  const list = getQueues()[instance] || [];
+  const to = index + delta;
+  if (index < 0 || index >= list.length || to < 0 || to >= list.length) {
+    return { success: false, error: 'Cannot move that entry' };
+  }
+  const [item] = list.splice(index, 1);
+  list.splice(to, 0, item);
+  setQueue(instance, list);
+  queuePush();
+  return { success: true };
+});
+
+// Pop the head of the queue and load it — starting the server first if
+// needed. Used by the "Load next" toast, the queue panel, and batch start.
+async function queueLoadNext(instance, progress) {
+  const log = (message) => {
+    if (progress) progress(message);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('batch:log', { instance, message });
+    }
+  };
+  const list = getQueues()[instance] || [];
+  const next = list[0];
+  if (!next) return { success: false, error: `No matches queued for Server ${instance}` };
+
+  const status = await serverManager.getStatus(instance);
+  if (!status.running) {
+    log(`Starting Server ${instance}…`);
+    try {
+      await serverManager.start(instance);
+      clearLoadedMatch(instance);
+      setDesiredRunning(instance, true);
+      delete crashNotified[instance];
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+    log(`Waiting for Server ${instance} to boot (up to 2 min)…`);
+    let connected = false;
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const conn = await ensureRconConnected(instance);
+      if (conn.success) { connected = true; break; }
+    }
+    if (!connected) return { success: false, error: 'Server started but RCON never came up (2 min)' };
+  }
+
+  log(`Loading ${next.filename} (${next.team1} vs ${next.team2})…`);
+  const res = await loadMatchOnInstance(instance, next.filename);
+  if (!res.success) return { success: false, error: res.error };
+
+  // Only dequeue after a confirmed load.
+  list.shift();
+  setQueue(instance, list);
+  queuePush();
+  log(`Loaded — ${next.team1} vs ${next.team2} is up. ${list.length} match(es) left in queue.`);
+  return { success: true, loaded: next, remaining: list.length };
+}
+
+ipcMain.handle('queue:loadNext', async (_, instance) => {
+  return queueLoadNext(instance);
+});
+
+// Series over on a queued server → offer the next match (or, with
+// server.autoAdvanceQueue set, load it after a short cooldown so MatchZy
+// finishes its own end-of-match work first).
+dispatcher.on('series_end', (e) => {
+  if (e.instance == null) return;
+  const instance = e.instance;
+  const next = (getQueues()[instance] || [])[0] || null;
+  if (!next) return;
+  if (config.get('autoAdvanceQueue')) {
+    setTimeout(async () => {
+      const result = await queueLoadNext(instance);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('queue:event', { kind: 'autoAdvanced', instance, result });
+      }
+    }, 20000);
+    queuePush({ kind: 'autoAdvancePending', instance, next });
+  } else {
+    queuePush({ kind: 'seriesEndNext', instance, next });
+  }
+});
+
+// Batch start: every server with a queue and no loaded match gets its head
+// match started+loaded, all in parallel, progress streamed over batch:log.
+let batchRunning = false;
+ipcMain.handle('queue:batchStart', async () => {
+  if (batchRunning) return { success: false, error: 'A batch start is already running' };
+  batchRunning = true;
+  try {
+    const queues = getQueues();
+    const loaded = getLoadedMatches();
+    const targets = config.listInstances()
+      .filter(inst => (queues[inst] || []).length > 0 && !loaded[inst]);
+    if (targets.length === 0) {
+      return { success: false, error: 'Nothing to start — every queued server already has a match loaded (or no queues are set)' };
+    }
+    const results = await Promise.all(targets.map(async (inst) => {
+      const r = await queueLoadNext(inst);
+      return { instance: inst, ...r };
+    }));
+    return { success: true, results };
+  } finally {
+    batchRunning = false;
+  }
+});
+
+// =============================================================================
+// IPC Handlers - Map pool
+// =============================================================================
+function resolveMapPool() {
+  return MapPool.resolve({
+    dataDir: paths.dataDir(),
+    serverDir: config.get('serverDir'),
+    getStored: () => config.get('lastActiveDuty'),
+    setStored: (maps) => config.set('lastActiveDuty', maps)
+  });
+}
+
+ipcMain.handle('mapPool:get', async () => {
+  return resolveMapPool();
+});
+
+ipcMain.handle('mapPool:save', async (_, settings) => {
+  try {
+    MapPool.writeSettings(paths.dataDir(), settings);
+    return { success: true, ...(await resolveMapPool()) };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// =============================================================================
+// IPC Handlers - Round generator
+// =============================================================================
+ipcMain.handle('rounds:generate', async (_, opts) => {
+  try {
+    // Generated configs follow the configured map pool (Active Duty or the
+    // user's custom list) unless the caller supplied one explicitly.
+    const withPool = { ...(opts || {}) };
+    if (!Array.isArray(withPool.mapPool)) {
+      withPool.mapPool = (await resolveMapPool()).effective;
+    }
+    const result = RoundGenerator.generate(paths.dataDir(), withPool);
+    // Optional distribution: spread the new configs across the given
+    // servers' queues round-robin, in pairing order.
+    if (opts && Array.isArray(opts.enqueueInstances) && opts.enqueueInstances.length > 0 && result.created.length > 0) {
+      const insts = opts.enqueueInstances;
+      const queues = getQueues();
+      result.created.forEach((c, i) => {
+        const inst = insts[i % insts.length];
+        queues[inst] = queues[inst] || [];
+        queues[inst].push({
+          filename: c.filename, team1: c.team1, team2: c.team2,
+          numMaps: c.numMaps, addedAt: Date.now()
+        });
+        c.instance = inst;
+      });
+      config.set('matchQueue', queues);
+      queuePush();
+    }
+    return { success: true, ...result };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 ipcMain.handle('match:getLoadedAll', async () => {

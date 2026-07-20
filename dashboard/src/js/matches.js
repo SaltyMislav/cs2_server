@@ -23,6 +23,9 @@ registerPage("matches", {
       </div>
 
       <div id="match-list-view">
+        <div class="btn-group" style="margin-bottom:12px">
+          <button class="btn btn-primary" id="generate-round" title="Pick teams from the library and generate one match config per pairing">⚡ Generate Round</button>
+        </div>
         <div id="match-list-content">Loading...</div>
       </div>
 
@@ -84,18 +87,10 @@ registerPage("matches", {
             </div>
           </div>
 
-          <!-- Map Pool -->
+          <!-- Map Pool (rendered from Settings → Map Pool: Active Duty or custom) -->
           <div class="form-group mt-16">
-            <label>Map Pool</label>
-            <div class="map-pool-grid" id="map-pool">
-              <label class="map-checkbox"><input type="checkbox" value="de_ancient" checked><span>de_ancient</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_anubis" checked><span>de_anubis</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_dust2" checked><span>de_dust2</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_inferno" checked><span>de_inferno</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_mirage" checked><span>de_mirage</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_nuke" checked><span>de_nuke</span></label>
-              <label class="map-checkbox"><input type="checkbox" value="de_overpass" checked><span>de_overpass</span></label>
-            </div>
+            <label>Map Pool <span id="map-pool-source" class="text-muted" style="font-size:11px"></span></label>
+            <div class="map-pool-grid" id="map-pool">Loading…</div>
           </div>
 
           <!-- Connected players -->
@@ -346,6 +341,14 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
           this.loadOnServer(parseInt(btn.dataset.instance, 10), filename);
           return;
         }
+        if (btn.dataset.act === "queue") {
+          const inst = parseInt(btn.dataset.instance, 10);
+          window.api.queue.add(inst, filename).then((res) => {
+            if (res.success) showToast(`Queued on Server ${inst} (#${res.length} in queue)`, "success");
+            else showToast(`Queue failed: ${res.error}`, "danger");
+          });
+          return;
+        }
         const actions = {
           edit: () => this.editConfig(filename),
           copy: () => this.duplicateConfig(filename),
@@ -353,6 +356,9 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
         };
         actions[btn.dataset.act]?.();
       });
+
+    document.getElementById("generate-round").onclick = () =>
+      this.openRoundGenerator();
 
     // Connected-players roster fill
     document
@@ -371,6 +377,7 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
 
     this.syncFormatHint();
 
+    await this.refreshMapPool();
     await this.refreshList();
     await this.refreshTeams();
   },
@@ -378,6 +385,38 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
   // Pick up servers added/removed elsewhere when navigating back.
   onShow() {
     this._renderInstanceButtons().then(() => this.refreshList());
+    this.refreshMapPool(); // pool mode/list may have changed in Settings
+  },
+
+  // Render the builder's map checkboxes from the configured pool (Active
+  // Duty auto-follow or the user's custom list). Previously checked maps
+  // stay checked across refreshes; new maps default to checked.
+  async refreshMapPool() {
+    const container = document.getElementById("map-pool");
+    if (!container) return;
+    const prior = {};
+    container.querySelectorAll("input[type=checkbox]").forEach((c) => {
+      prior[c.value] = c.checked;
+    });
+    let pool;
+    try {
+      pool = await window.api.mapPool.get();
+    } catch {
+      return; // keep whatever is rendered
+    }
+    container.innerHTML = pool.effective
+      .map((m) => `
+        <label class="map-checkbox">
+          <input type="checkbox" value="${this._esc(m)}"${prior[m] === false ? "" : " checked"}>
+          <span>${this._esc(m)}</span>
+        </label>`)
+      .join("");
+    const sourceEl = document.getElementById("map-pool-source");
+    if (sourceEl) {
+      sourceEl.textContent = pool.mode === "custom"
+        ? " — custom list (Settings → Map Pool)"
+        : ` — CS2 Active Duty, ${pool.source}`;
+    }
   },
 
   showTab(name) {
@@ -480,6 +519,12 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
                         `<button class="btn btn-primary btn-sm" data-act="load" data-instance="${inst}">Load S${inst}</button>`,
                     )
                     .join("")}
+                  ${(this._instances || [])
+                    .map(
+                      (inst) =>
+                        `<button class="btn btn-secondary btn-sm" data-act="queue" data-instance="${inst}" title="Add to Server ${inst}'s match queue">＋Q${inst}</button>`,
+                    )
+                    .join("")}
                   <button class="btn btn-secondary btn-sm" data-act="edit">Edit</button>
                   <button class="btn btn-secondary btn-sm" data-act="copy" title="Open a copy in the match builder — same settings, saved as a new file">Copy</button>
                   <button class="btn btn-danger btn-sm" data-act="delete">Del</button>
@@ -492,6 +537,160 @@ https://steamcommunity.com/profiles/76561198000000012 player2"></textarea>
         </tbody>
       </table>
     `;
+  },
+
+  // ===========================================================================
+  // Round generator
+  // ===========================================================================
+  // Ordered team selection: clicking a team chip toggles it; the click order
+  // IS the seed/pair order, shown as a number badge on each chip.
+  async openRoundGenerator() {
+    await this.refreshTeams();
+    if (this._teams.length < 2) {
+      showToast("Save at least 2 teams to the library first (Teams tab)", "danger");
+      return;
+    }
+    const instances = await getInstances();
+    const esc = (v) => this._esc(v);
+    const order = []; // team ids in click order
+
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" style="max-width:640px">
+        <h3 class="modal-title">Generate Round</h3>
+        <div class="modal-body" style="text-align:left">
+          <div class="form-row" style="gap:16px">
+            <div class="form-group">
+              <label>Pairing</label>
+              <select class="form-select" id="gen-pairing">
+                <option value="manual" selected>Manual — pair in click order (1v2, 3v4, …)</option>
+                <option value="seeded">Seeded — 1 vs last, 2 vs second-last, …</option>
+                <option value="round-robin">Round-robin — everyone plays everyone</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Format</label>
+              <select class="form-select" id="gen-format">
+                <option value="1">Best of 1</option>
+                <option value="3" selected>Best of 3</option>
+                <option value="5">Best of 5</option>
+                <option value="wingman">Wingman (2v2)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Teams <span class="text-muted" style="font-size:11px">(click in seed order)</span></label>
+            <div id="gen-teams" style="display:flex;flex-wrap:wrap;gap:6px">
+              ${this._teams.map((t) => `
+                <button class="btn btn-secondary btn-sm" data-team="${esc(t.id)}" style="position:relative">
+                  ${esc(t.name)}<span class="gen-badge" style="display:none;margin-left:6px;color:var(--accent)"></span>
+                </button>`).join("")}
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Add to server queues <span class="text-muted" style="font-size:11px">(spread across checked servers in pairing order; unchecked = just create the configs)</span></label>
+            <div style="display:flex;gap:14px">
+              ${instances.map((i) => `
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+                  <input type="checkbox" data-gen-inst="${i}" checked> Server ${i}
+                </label>`).join("")}
+            </div>
+          </div>
+          <p id="gen-summary" class="text-muted" style="font-size:12px;margin:0">Select teams to see the pairings.</p>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" data-act="cancel">Cancel</button>
+          <button class="btn btn-primary" data-act="generate" disabled>Generate</button>
+        </div>
+      </div>`;
+
+    const summaryEl = overlay.querySelector("#gen-summary");
+    const genBtn = overlay.querySelector('[data-act="generate"]');
+    const teamById = (id) => this._teams.find((t) => t.id === id);
+
+    const updateUi = () => {
+      overlay.querySelectorAll("[data-team]").forEach((btn) => {
+        const idx = order.indexOf(btn.dataset.team);
+        const badge = btn.querySelector(".gen-badge");
+        btn.classList.toggle("btn-primary", idx >= 0);
+        btn.classList.toggle("btn-secondary", idx < 0);
+        badge.style.display = idx >= 0 ? "" : "none";
+        badge.textContent = idx >= 0 ? `#${idx + 1}` : "";
+      });
+      const pairing = overlay.querySelector("#gen-pairing").value;
+      let pairs = null;
+      let problem = null;
+      if (order.length < 2) problem = "Select at least 2 teams.";
+      else if (pairing !== "round-robin" && order.length % 2 !== 0) {
+        problem = `${pairing === "seeded" ? "Seeded" : "Manual"} pairing needs an even number of teams (${order.length} selected).`;
+      }
+      if (!problem) {
+        const teams = order.map(teamById);
+        if (pairing === "round-robin") {
+          pairs = [];
+          for (let i = 0; i < teams.length; i++)
+            for (let j = i + 1; j < teams.length; j++) pairs.push([teams[i], teams[j]]);
+        } else if (pairing === "seeded") {
+          pairs = [];
+          for (let i = 0; i < teams.length / 2; i++)
+            pairs.push([teams[i], teams[teams.length - 1 - i]]);
+        } else {
+          pairs = [];
+          for (let i = 0; i < teams.length; i += 2) pairs.push([teams[i], teams[i + 1]]);
+        }
+      }
+      genBtn.disabled = !!problem;
+      summaryEl.textContent = problem
+        ? problem
+        : `${pairs.length} match(es): ${pairs.map(([a, b]) => `${a.name} vs ${b.name}`).join(", ")}`;
+    };
+
+    overlay.querySelector("#gen-teams").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-team]");
+      if (!btn) return;
+      const id = btn.dataset.team;
+      const idx = order.indexOf(id);
+      if (idx >= 0) order.splice(idx, 1);
+      else order.push(id);
+      updateUi();
+    });
+    overlay.querySelector("#gen-pairing").addEventListener("change", updateUi);
+
+    overlay.addEventListener("click", async (e) => {
+      if (e.target === overlay) { overlay.remove(); return; }
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      if (btn.dataset.act === "cancel") { overlay.remove(); return; }
+      if (btn.dataset.act !== "generate") return;
+
+      genBtn.disabled = true;
+      const enqueueInstances = [...overlay.querySelectorAll("[data-gen-inst]:checked")]
+        .map((c) => parseInt(c.dataset.genInst, 10));
+      const result = await window.api.rounds.generate({
+        teams: order.map(teamById),
+        format: overlay.querySelector("#gen-format").value,
+        pairing: overlay.querySelector("#gen-pairing").value,
+        enqueueInstances,
+      });
+      if (!result.success) {
+        showToast(`Generate failed: ${result.error}`, "danger");
+        genBtn.disabled = false;
+        return;
+      }
+      overlay.remove();
+      const queued = enqueueInstances.length > 0;
+      showToast(
+        `${result.created.length} match config(s) created${queued ? " and queued" : ""}` +
+        (result.errors.length ? `; ${result.errors.length} failed` : ""),
+        result.errors.length ? "danger" : "success"
+      );
+      for (const err of result.errors) showToast(err, "danger");
+      await this.refreshList();
+    });
+
+    document.body.appendChild(overlay);
+    updateUi();
   },
 
   // ===========================================================================
