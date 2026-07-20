@@ -11,6 +11,7 @@ const SETTINGS = {
   serverDir:       { path: ['server', 'dir'], default: '' },
   lanMode:         { path: ['server', 'lanMode'], default: true },
   autoRestart:     { path: ['server', 'autoRestart'], default: false },
+  autoAdvanceQueue:{ path: ['server', 'autoAdvanceQueue'], default: false },
   webhookPort:     { path: ['webhook', 'port'], default: 27080 },
   webhookEnabled:  { path: ['webhook', 'enabled'], default: false }
 };

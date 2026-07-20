@@ -7,6 +7,7 @@
     "gameMode": 1,
     "lanMode": true,
     "autoRestart": false,
+    "autoAdvanceQueue": false,
     "tags": "tournament,competitive,matchzy"
   },
   "rules": {

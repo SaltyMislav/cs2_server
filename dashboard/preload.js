@@ -136,6 +136,30 @@ contextBridge.exposeInMainWorld('api', {
     save: (rules) => ipcRenderer.invoke('rules:save', rules)
   },
 
+  // Match queue + batch start
+  queue: {
+    get: () => ipcRenderer.invoke('queue:get'),
+    add: (instance, filenames) => ipcRenderer.invoke('queue:add', instance, filenames),
+    remove: (instance, index) => ipcRenderer.invoke('queue:remove', instance, index),
+    move: (instance, index, delta) => ipcRenderer.invoke('queue:move', instance, index, delta),
+    loadNext: (instance) => ipcRenderer.invoke('queue:loadNext', instance),
+    batchStart: () => ipcRenderer.invoke('queue:batchStart'),
+    onChanged: (callback) => {
+      ipcRenderer.on('queue:changed', (_, queues) => callback(queues));
+    },
+    onEvent: (callback) => {
+      ipcRenderer.on('queue:event', (_, data) => callback(data));
+    },
+    onBatchLog: (callback) => {
+      ipcRenderer.on('batch:log', (_, entry) => callback(entry));
+    }
+  },
+
+  // Round generator
+  rounds: {
+    generate: (opts) => ipcRenderer.invoke('rounds:generate', opts)
+  },
+
   // Supervisor (crash watchdog)
   supervisor: {
     restartAndRestore: (instance) => ipcRenderer.invoke('supervisor:restartAndRestore', instance),

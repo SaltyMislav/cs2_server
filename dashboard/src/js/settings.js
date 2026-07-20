@@ -69,11 +69,18 @@ registerPage('settings', {
             <option value="1">Auto-restart — bring it back and reload the match unattended</option>
           </select>
         </div>
-        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:0">
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
           The dashboard checks every 15 seconds that servers it started are still up. After a
           restart it reloads the match that was on the server and offers the newest round
           backup so play can resume where it stopped.
         </p>
+        <div class="form-group">
+          <label>When a series ends on a server with queued matches</label>
+          <select class="form-select" id="setting-autoAdvanceQueue" style="width:420px">
+            <option value="0">Ask first — toast with a Load Next button</option>
+            <option value="1">Auto-advance — load the next queued match after 20s</option>
+          </select>
+        </div>
       </div>
 
       <div class="card">
@@ -296,6 +303,7 @@ registerPage('settings', {
       'serverDir',
       'lanMode',
       'autoRestart',
+      'autoAdvanceQueue',
       ...this._instances.flatMap(inst => [
         `server${inst}Port`, `server${inst}TvPort`, `server${inst}Rcon`,
         `server${inst}Hostname`, `server${inst}Password`, `server${inst}Gslt`
@@ -305,7 +313,7 @@ registerPage('settings', {
   },
 
   // Booleans stored in config.json but shown as '1'/'0' selects.
-  _BOOL_FIELDS: ['lanMode', 'autoRestart'],
+  _BOOL_FIELDS: ['lanMode', 'autoRestart', 'autoAdvanceQueue'],
 
   _serverCardHtml(inst) {
     return `

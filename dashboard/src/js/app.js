@@ -174,6 +174,30 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Match queue events (fire from any page — toasts follow the operator).
+  window.api.queue.onEvent((ev) => {
+    if (ev.kind === 'seriesEndNext') {
+      showActionToast(
+        `Series over on Server ${ev.instance}. Next in queue: ${ev.next.team1} vs ${ev.next.team2}.`,
+        'Load next',
+        async () => {
+          const res = await window.api.queue.loadNext(ev.instance);
+          if (res.success) showToast(`Loaded ${res.loaded.team1} vs ${res.loaded.team2} on Server ${ev.instance}`, 'success');
+          else showToast(`Load next failed: ${res.error}`, 'danger');
+        },
+        'success'
+      );
+    } else if (ev.kind === 'autoAdvancePending') {
+      showToast(`Series over on Server ${ev.instance} — loading ${ev.next.team1} vs ${ev.next.team2} in 20s (auto-advance)`, 'info', { persist: true });
+    } else if (ev.kind === 'autoAdvanced') {
+      if (ev.result && ev.result.success) {
+        showToast(`Auto-advanced: ${ev.result.loaded.team1} vs ${ev.result.loaded.team2} loaded on Server ${ev.instance}`, 'success', { persist: true });
+      } else {
+        showToast(`Auto-advance failed on Server ${ev.instance}: ${(ev.result && ev.result.error) || 'unknown error'}`, 'danger');
+      }
+    }
+  });
+
   // First run (no server dir or RCON password yet): open the setup wizard.
   // Otherwise start on the servers page.
   (async () => {

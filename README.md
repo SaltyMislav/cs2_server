@@ -16,6 +16,7 @@ Professional Counter-Strike 2 dedicated server configuration for competitive tou
 - **Knife Round** - Side selection with `!stay` / `!swap` voting
 - **Map Veto** - Automated veto system via MatchZy
 - **Match Builder** - Create match configs from the dashboard UI (no JSON editing)
+- **Match-Day Orchestration** - Generate a whole round of matches from the team library (manual/seeded/round-robin), queue them per server, batch-start the round, auto-advance between series
 - **Live Scoreboard** - Real-time scores pushed straight from match events (RCON polling as fallback), with team check-in chips (expected roster vs connected)
 - **Match History** - Every series recorded round by round: scores, round strip, veto sequence, pauses, CSV export
 - **RCON Console** - Send commands to any server from the dashboard
@@ -87,6 +88,12 @@ git push origin v1.1.1
 ```
 
 ## Changelog
+
+### v1.9.0
+
+- **Round generator** — pick teams from the library on the Matches page, choose a format and pairing mode (manual, seeded bracket, or round-robin), and one match config per pairing is generated — optionally distributed straight into server queues.
+- **Match queue per server** — queue any config on any server (＋Q buttons on the Matches page, or from the generator). The Servers page shows each queue with reorder/remove controls and a Load Next button; when a series ends you get a one-click "Load next" toast, or enable auto-advance (Settings → Crash Watchdog) to load the next match unattended 20s after the series ends.
+- **Start Round** — one button on the Servers page starts every server that has a queue and no match loaded, waits for each to boot, and loads its first queued match, streaming per-server progress into a console.
 
 ### v1.8.0
 
