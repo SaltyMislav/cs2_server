@@ -177,12 +177,12 @@ registerPage('scoreboard', {
         const on = connected.has(p.steamid64);
         return `<span title="${esc(p.steamid64)}" style="display:inline-block;padding:2px 10px;margin:2px;border-radius:12px;font-size:12px;
           ${on ? 'background:color-mix(in srgb, var(--success) 18%, transparent);color:var(--success)'
-               : 'background:var(--bg-hover, rgba(128,128,128,.12));color:var(--text-muted)'}">
+               : 'background:var(--bg-hover);color:var(--text-muted)'}">
           ${on ? '&#10003; ' : ''}${esc(p.name || p.steamid64)}</span>`;
       }).join('');
       const state = here === total
         ? `<span class="text-success">${here}/${total} ready</span>`
-        : `<span style="color:var(--warning,#d29922)">${here}/${total}</span>`;
+        : `<span style="color:var(--warning)">${here}/${total}</span>`;
       return `<div style="margin-top:6px"><strong>${esc(team.name)}</strong> ${state}<div>${chips}</div></div>`;
     };
     const html = teamHtml(expected.team1) + teamHtml(expected.team2);

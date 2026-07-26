@@ -1,6 +1,6 @@
 {
   "name": "cs2-tournament-dashboard",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "CS2 Tournament Server Admin Dashboard",
   "main": "main.js",
   "scripts": {

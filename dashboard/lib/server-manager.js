@@ -89,27 +89,26 @@ class ServerManager {
     // internet clients to connect when sv_lan is 0. LAN servers run without one.
     if (gsltToken) args.push('+sv_setsteamaccount', gsltToken);
 
-    // Use 'cmd /c start' to open a visible console window for the server.
-    // Quote empty strings too — otherwise an empty value collapses during join
-    // and the next +cvar gets misparsed as the previous cvar's value.
-    const argsStr = args.map(a => (a === '' || a.includes(' ')) ? `"${a}"` : a).join(' ');
-    const cmdLine = `start "CS2 Server ${instance}" /wait "${cs2Exe}" ${argsStr}`;
-    const child = spawn('cmd.exe', ['/c', cmdLine], {
+    // Spawn cs2.exe directly — never through `cmd /c start`: cmd re-parses
+    // the assembled command line, so config values (hostname, passwords,
+    // tags) containing & | ^ " could break out and run as shell commands.
+    // A detached spawn with ignored stdio still gets its own console window
+    // on Windows, which is all `start` was providing.
+    const child = spawn(cs2Exe, args, {
       detached: true,
       stdio: 'ignore',
-      cwd: serverDir,
-      windowsVerbatimArguments: true
+      cwd: serverDir
     });
 
     child.unref();
 
-    // Persist the launcher PID immediately: if the server crashes (or is
-    // stopped) while cs2.exe is still booting and not yet listening on its
-    // port, stop() previously found nothing to kill and silently no-op'd —
-    // taskkill /T on this cmd.exe tears down the whole tree.
+    // Persist the PID immediately: if the server crashes (or is stopped)
+    // while cs2.exe is still booting and not yet listening on its port,
+    // stop() previously found nothing to kill and silently no-op'd.
     this.config.set(`server${instance}Pid`, child.pid);
 
-    // Wait briefly then find the actual cs2.exe PID by port
+    // Wait briefly, then confirm via the port — covers cs2 re-exec'ing
+    // itself under a new PID during startup.
     await new Promise(resolve => setTimeout(resolve, 3000));
     const cs2Pid = this._findCs2PidByPort(port);
     this.config.set(`server${instance}Pid`, cs2Pid || child.pid);
@@ -279,6 +278,9 @@ class ServerManager {
    * Find cs2.exe PID listening on a specific port using netstat.
    */
   _findCs2PidByPort(port) {
+    // Port is interpolated into a shell command — only ever pass a number.
+    port = parseInt(port, 10);
+    if (!Number.isFinite(port) || port <= 0 || port > 65535) return 0;
     try {
       const result = execSync(`netstat -ano | findstr LISTENING | findstr :${port}`, {
         encoding: 'utf8',

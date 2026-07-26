@@ -21,20 +21,25 @@ class LogWatcher extends EventEmitter {
     // Watch for new files and changes
     try {
       this.watcher = fs.watch(logDir, (eventType, filename) => {
-        if (!filename || !filename.endsWith('.log')) return;
+        // The whole body is guarded: fs.watch also fires for renames and
+        // deletions, so any stat below can throw for a file that just
+        // vanished — an uncaught throw here would take down the app.
+        try {
+          if (!filename || !filename.endsWith('.log')) return;
 
-        const filepath = path.join(logDir, filename);
-        if (filepath === this.currentFile) {
-          this._readNewLines();
-        } else {
-          // New log file appeared, switch to it
-          const stat = fs.statSync(filepath);
-          if (!this.currentFile || stat.mtimeMs > fs.statSync(this.currentFile).mtimeMs) {
-            this.currentFile = filepath;
-            this.fileSize = 0;
+          const filepath = path.join(logDir, filename);
+          if (filepath === this.currentFile) {
             this._readNewLines();
+          } else {
+            // New log file appeared, switch to it
+            const stat = fs.statSync(filepath);
+            if (!this.currentFile || stat.mtimeMs > fs.statSync(this.currentFile).mtimeMs) {
+              this.currentFile = filepath;
+              this.fileSize = 0;
+              this._readNewLines();
+            }
           }
-        }
+        } catch { /* file vanished mid-event (rotation) — next event resyncs */ }
       });
     } catch {
       // Log directory may not exist yet
@@ -72,10 +77,18 @@ class LogWatcher extends EventEmitter {
       const stat = fs.statSync(this.currentFile);
       if (stat.size <= this.fileSize) return;
 
+      // Advance the offset before the async read: fs.watch fires in bursts,
+      // and two overlapping reads starting from the same stale offset used
+      // to emit every new line twice.
+      const start = this.fileSize;
+      this.fileSize = stat.size;
+
       const stream = fs.createReadStream(this.currentFile, {
-        start: this.fileSize,
+        start,
+        end: stat.size - 1,
         encoding: 'utf8'
       });
+      stream.on('error', () => { /* file rotated away mid-read */ });
 
       let data = '';
       stream.on('data', (chunk) => { data += chunk; });
@@ -84,7 +97,6 @@ class LogWatcher extends EventEmitter {
         for (const line of lines) {
           this.emit('line', line);
         }
-        this.fileSize = stat.size;
       });
     } catch {
       // File may have been rotated

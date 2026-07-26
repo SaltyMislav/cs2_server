@@ -25,9 +25,11 @@ if [[ ! -d "$CSGO_DIR" ]]; then
     error "CS2 server not found at $SERVER_DIR (no game/csgo directory)"
 fi
 
-# Backup existing configs
-BACKUP_DIR="$CSGO_DIR/cfg/backup_$(date +%Y%m%d_%H%M%S)"
+# Backup existing configs (BACKUP_DIR stays empty when there was nothing to
+# back up, so the summary line at the bottom prints "none" truthfully)
+BACKUP_DIR=""
 if ls "$CSGO_DIR/cfg/"*.cfg &>/dev/null; then
+    BACKUP_DIR="$CSGO_DIR/cfg/backup_$(date +%Y%m%d_%H%M%S)"
     info "Backing up existing configs to $BACKUP_DIR..."
     mkdir -p "$BACKUP_DIR"
     cp "$CSGO_DIR/cfg/"*.cfg "$BACKUP_DIR/" 2>/dev/null || true
@@ -42,7 +44,13 @@ cp "$REPO_DIR/cfg/"*.cfg "$CSGO_DIR/cfg/"
 # passed to `matchzy_loadmatch get5/<file>.json`.
 info "Deploying get5 match configs to $CSGO_DIR/get5/..."
 mkdir -p "$CSGO_DIR/get5"
-cp "$REPO_DIR/get5/"*.json "$CSGO_DIR/get5/"
+# get5/*.json is user data (gitignored) — a fresh clone has none, and the
+# unmatched glob would make cp fail and abort the script under `set -e`.
+if compgen -G "$REPO_DIR/get5/*.json" > /dev/null; then
+    cp "$REPO_DIR/get5/"*.json "$CSGO_DIR/get5/"
+else
+    info "No match configs in $REPO_DIR/get5/ yet — skipping."
+fi
 
 # Deploy get5 plugin config
 info "Deploying get5 plugin config..."
@@ -52,10 +60,16 @@ cp "$REPO_DIR/addons/sourcemod/get5/get5.cfg" "$CSGO_DIR/addons/sourcemod/get5/"
 # Deploy SourceMod configs (only if not already customized)
 if [[ ! -f "$CSGO_DIR/addons/sourcemod/configs/admins_simple.ini" ]] || \
    grep -q "CHANGE ME" "$CSGO_DIR/addons/sourcemod/configs/admins_simple.ini" 2>/dev/null; then
-    info "Deploying SourceMod admin config..."
     mkdir -p "$CSGO_DIR/addons/sourcemod/configs"
-    cp "$REPO_DIR/addons/sourcemod/configs/admins_simple.ini" "$CSGO_DIR/addons/sourcemod/configs/"
-    cp "$REPO_DIR/addons/sourcemod/configs/core.cfg" "$CSGO_DIR/addons/sourcemod/configs/"
+    # admins_simple.ini is generated from config.json (gitignored) — it only
+    # exists in the repo after an earlier deploy/generation has run.
+    if [[ -f "$REPO_DIR/addons/sourcemod/configs/admins_simple.ini" ]]; then
+        info "Deploying SourceMod admin config..."
+        cp "$REPO_DIR/addons/sourcemod/configs/admins_simple.ini" "$CSGO_DIR/addons/sourcemod/configs/"
+    fi
+    if [[ -f "$REPO_DIR/addons/sourcemod/configs/core.cfg" ]]; then
+        cp "$REPO_DIR/addons/sourcemod/configs/core.cfg" "$CSGO_DIR/addons/sourcemod/configs/"
+    fi
 else
     warn "Skipping admins_simple.ini (already customized). Update manually if needed."
 fi

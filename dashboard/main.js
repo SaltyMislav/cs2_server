@@ -32,6 +32,9 @@ const { execSync: execSyncMain } = require('child_process');
  * Falls back to 127.0.0.1 if not found.
  */
 function findListeningHost(port) {
+  // Port is interpolated into a shell command — only ever pass a number.
+  port = parseInt(port, 10);
+  if (!Number.isFinite(port) || port <= 0 || port > 65535) return '127.0.0.1';
   try {
     const result = execSyncMain(`netstat -ano | findstr LISTENING | findstr :${port}`, {
       encoding: 'utf8',
@@ -101,8 +104,8 @@ const systemMonitor = new SystemMonitor();
 const installer = new Installer();
 
 // Shared secret sent by MatchZy with every event POST (as an HTTP header the
-// dashboard sets via matchzy_remote_log_header_*). Not enforced yet while the
-// receiver only binds to localhost — groundwork for remote-server support.
+// dashboard sets via matchzy_remote_log_header_*). The receiver rejects any
+// event that doesn't carry it (401) — see webhook-server.js.
 function getWebhookSecret() {
   let secret = config.get('webhookSecret');
   if (!secret) {
@@ -164,9 +167,18 @@ webhookServer.on('event', (event) => {
   notifier.handleEvent(typed);
 
   // Global JSONL log (the in-memory ring only holds the last 200) plus the
-  // per-match history file the History page reads.
+  // per-match history file the History page reads. Rotated at 20MB (keeping
+  // one previous generation) so a long event can't grow it unbounded, and
+  // appended asynchronously — this runs on the main thread per event.
   try {
-    fs.appendFileSync(path.join(paths.dataDir(), 'webhook-events.jsonl'), JSON.stringify(typed) + '\n', 'utf8');
+    const eventLog = path.join(paths.dataDir(), 'webhook-events.jsonl');
+    try {
+      if (fs.statSync(eventLog).size > 20 * 1024 * 1024) {
+        try { fs.unlinkSync(eventLog + '.1'); } catch { /* first rotation */ }
+        fs.renameSync(eventLog, eventLog + '.1');
+      }
+    } catch { /* no log yet */ }
+    fs.appendFile(eventLog, JSON.stringify(typed) + '\n', () => {});
   } catch { /* history is best effort */ }
   historyStore.append(typed);
   // The series is over — fold its (now complete) event log into a stored
@@ -537,8 +549,16 @@ ipcMain.handle('teams:delete', (_, id) => {
   return TeamManager.deleteTeam(paths.dataDir(), id);
 });
 
-// Auto-incrementing match ID counter
-let nextMatchId = Math.floor(Date.now() / 1000);
+// Auto-incrementing match ID counter. The last issued ID is persisted so a
+// dashboard restart can't reissue one from the previous session — history
+// files are keyed by matchid, so a reused ID silently merges two different
+// series into one history/stats rollup.
+function issueMatchId() {
+  const last = parseInt(config.get('lastMatchId'), 10) || 0;
+  const id = Math.max(last + 1, Math.floor(Date.now() / 1000));
+  config.set('lastMatchId', id);
+  return id;
+}
 
 // Per-instance "currently loaded match" tracking. Persisted across dashboard
 // restarts; cleared when a server is started or stopped from the dashboard.
@@ -749,18 +769,32 @@ setInterval(async () => {
         continue;
       }
       if (crashNotified[inst]) continue;
+      // Set before the restart attempt: restartAndRestore can take longer
+      // than one 15s tick, and an overlapping tick must not start a second
+      // restart of the same instance.
       crashNotified[inst] = true;
 
       const match = getLoadedMatches()[inst] || null;
-      if (config.get('autoRestart')) {
-        const result = await restartAndRestore(parseInt(inst, 10));
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('supervisor:autoRestarted', { instance: parseInt(inst, 10), result });
+      try {
+        if (config.get('autoRestart')) {
+          const result = await restartAndRestore(parseInt(inst, 10));
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('supervisor:autoRestarted', { instance: parseInt(inst, 10), result });
+          }
+        } else if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('supervisor:crash', { instance: parseInt(inst, 10), match });
         }
-      } else if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('supervisor:crash', { instance: parseInt(inst, 10), match });
+      } catch (err) {
+        // A failed auto-restart used to vanish into a bare catch with the
+        // notified flag already set — silent, and never retried. Log it and
+        // fall back to the normal crash alert so the user still gets the
+        // one-click Restart & restore.
+        console.error(`[supervisor] auto-restart of instance ${inst} failed:`, err.message);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('supervisor:crash', { instance: parseInt(inst, 10), match, error: err.message });
+        }
       }
-    } catch { /* next tick */ }
+    } catch { /* status check failed — try again next tick */ }
   }
 }, 15000);
 
@@ -1129,7 +1163,7 @@ async function loadMatchOnInstance(instance, filename) {
     // 3) Assign a fresh numeric matchid and deploy the file. MatchZy 0.8+
     //    requires `matchid` to deserialize as a long — coerce just in case
     //    the source JSON has a string.
-    const matchId = MatchManager.coerceMatchId(nextMatchId++);
+    const matchId = MatchManager.coerceMatchId(issueMatchId());
     matchData.matchid = matchId;
     const destFile = path.join(serverDir, 'game', 'csgo', 'get5', filename);
     fs.writeFileSync(destFile, JSON.stringify(matchData, null, 2), 'utf8');
@@ -1142,8 +1176,8 @@ async function loadMatchOnInstance(instance, filename) {
 
     // 3.6) Wire MatchZy's get5-compatible event system to the local receiver
     //    so the scoreboard, event feed, and external forwarder get live
-    //    events. The receiver is started on demand; the header secret is
-    //    groundwork for authenticated remote servers (not enforced yet).
+    //    events. The receiver is started on demand and rejects any POST
+    //    that doesn't carry the shared header secret.
     try {
       await ensureWebhookStarted();
       if (webhookServer.isRunning()) {
@@ -1859,6 +1893,20 @@ ipcMain.handle('app:getLanIp', () => {
 // admin can set up one machine and clone the setup onto another.
 ipcMain.handle('app:exportConfig', async () => {
   try {
+    // The bundle carries every secret in config.json verbatim (that's what
+    // makes it a clone-able setup) — make sure the user knows before they
+    // hand the file to someone.
+    const warn = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      buttons: ['Export anyway', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'Export dashboard config',
+      message: 'The export contains credentials in plain text',
+      detail: 'RCON passwords, server passwords, and GSLT tokens are included verbatim so the setup can be cloned onto another machine. Only share the file with people who should have those credentials.'
+    });
+    if (warn.response !== 0) return { success: false, canceled: true };
+
     const result = await dialog.showSaveDialog(mainWindow, {
       title: 'Export dashboard config',
       defaultPath: 'cs2-dashboard-config.json',

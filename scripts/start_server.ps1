@@ -45,6 +45,11 @@ $SvPassword = if ($InstConfig.svPassword) { $InstConfig.svPassword } else { "" }
 $GsltToken = if ($InstConfig.gsltToken) { $InstConfig.gsltToken } else { "" }
 # sv_lan defaults to 1 (LAN); set server.lanMode to false in config.json for internet play
 $LanMode = if ($null -ne $Config.server.lanMode) { [bool]$Config.server.lanMode } else { $true }
+# Gamemode from config.json — 0/1 = Competitive 5v5, 0/2 = Wingman. Matches
+# the dashboard launcher; previously hardcoded, so the script path could
+# never start a Wingman server regardless of config.
+$GameType = if ($null -ne $Config.server.gameType) { $Config.server.gameType } else { 0 }
+$GameMode = if ($null -ne $Config.server.gameMode) { $Config.server.gameMode } else { 1 }
 
 $cs2Exe = Join-Path $ServerDir "game\bin\win64\cs2.exe"
 if (-not (Test-Path $cs2Exe)) {
@@ -71,8 +76,8 @@ $arguments = @(
     "-usercon"
     "-port", $gamePort
     "-maxplayers", $MaxPlayers
-    "+game_type", "0"
-    "+game_mode", "1"
+    "+game_type", "$GameType"
+    "+game_mode", "$GameMode"
     "+map", $Map
     "+exec", "server.cfg"
     "+tv_port", $tvPort
