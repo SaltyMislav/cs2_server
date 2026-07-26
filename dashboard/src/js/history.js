@@ -173,7 +173,7 @@ registerPage('history', {
     }
     const pauseChip = (p) => `<span title="${escapeHtml(`${p.pauseType || 'pause'}${p.team ? ` — ${p.team}` : ''}${p.at ? ` at ${new Date(p.at).toLocaleTimeString()}` : ''}`)}"
       style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin:1px;border-radius:4px;font-size:11px;
-             background:color-mix(in srgb, var(--warning, #d29922) 20%, transparent);color:var(--warning, #d29922)">⏸</span>`;
+             background:color-mix(in srgb, var(--warning) 20%, transparent);color:var(--warning)">⏸</span>`;
 
     (m.rounds || []).forEach((r, i) => {
       for (const p of pausesAt.get(i) || []) cells.push(pauseChip(p));

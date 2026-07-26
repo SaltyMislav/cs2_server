@@ -19,6 +19,7 @@
   --bg-input: #1a2030;
   --border: #232b3d;
   --border-light: #33405a;
+  --bg-hover: rgba(128, 128, 128, 0.12);
 
   /* text */
   --text-primary: #e8ecf4;

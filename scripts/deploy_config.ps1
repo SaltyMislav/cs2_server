@@ -22,11 +22,13 @@ if (-not (Test-Path $CsgoDir)) {
     Write-Err "CS2 server not found at $ServerDir (no game\csgo directory)"
 }
 
-# Backup existing configs
-$timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-$backupDir = Join-Path $CsgoDir "cfg\backup_$timestamp"
+# Backup existing configs ($backupDir stays null when there was nothing to
+# back up, so the summary line at the bottom is truthful)
+$backupDir = $null
 $existingCfgs = Get-ChildItem -Path "$CsgoDir\cfg\*.cfg" -ErrorAction SilentlyContinue
 if ($existingCfgs) {
+    $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
+    $backupDir = Join-Path $CsgoDir "cfg\backup_$timestamp"
     Write-Info "Backing up existing configs to $backupDir..."
     New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
     Copy-Item -Path "$CsgoDir\cfg\*.cfg" -Destination $backupDir -ErrorAction SilentlyContinue
@@ -41,7 +43,12 @@ Copy-Item -Path "$RepoDir\cfg\*.cfg" -Destination "$CsgoDir\cfg\" -Force
 # passed to `matchzy_loadmatch get5/<file>.json`.
 Write-Info "Deploying get5 match configs..."
 New-Item -ItemType Directory -Force -Path "$CsgoDir\get5" | Out-Null
-Copy-Item -Path "$RepoDir\get5\*.json" -Destination "$CsgoDir\get5\" -Force
+# get5\*.json is user data (gitignored) — a fresh clone has none to copy.
+if (Test-Path "$RepoDir\get5\*.json") {
+    Copy-Item -Path "$RepoDir\get5\*.json" -Destination "$CsgoDir\get5\" -Force
+} else {
+    Write-Info "No match configs in $RepoDir\get5\ yet - skipping."
+}
 
 # Deploy get5 plugin config
 Write-Info "Deploying get5 plugin config..."

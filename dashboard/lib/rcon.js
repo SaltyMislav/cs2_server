@@ -1,7 +1,7 @@
 const net = require('net');
 
 // Source RCON Protocol
-// Packet: [4-byte LE size][4-byte LE id][4-byte LE type][body ASCII][0x00][0x00]
+// Packet: [4-byte LE size][4-byte LE id][4-byte LE type][body UTF-8][0x00][0x00]
 const SERVERDATA_AUTH = 3;
 const SERVERDATA_AUTH_RESPONSE = 2;
 const SERVERDATA_EXECCOMMAND = 2;
@@ -69,6 +69,9 @@ class RconClient {
     }
     this.connected = false;
     this.authenticated = false;
+    // Drop any partial packet so a reconnect on this client starts clean
+    // instead of re-parsing stale bytes.
+    this.buffer = Buffer.alloc(0);
   }
 
   isConnected() {
@@ -155,7 +158,9 @@ class RconClient {
   }
 
   _buildPacket(id, type, body) {
-    const bodyBuf = Buffer.from(body, 'ascii');
+    // utf8, matching the decode in _processBuffer — 'ascii' silently mangled
+    // non-ASCII characters (accented team names etc.) to their low byte.
+    const bodyBuf = Buffer.from(body, 'utf8');
     const size = 4 + 4 + bodyBuf.length + 2; // id + type + body + 2 null bytes
     const packet = Buffer.alloc(4 + size);
     packet.writeInt32LE(size, 0);
@@ -174,6 +179,14 @@ class RconClient {
   _processBuffer() {
     while (this.buffer.length >= 4) {
       const size = this.buffer.readInt32LE(0);
+      // size covers id + type + body + 2 null bytes, so 10 is the minimum;
+      // anything huge means the peer isn't speaking RCON. Without this check
+      // a negative size made slice() a no-op below and this loop spun
+      // forever, hanging the main process on one bad packet.
+      if (size < 10 || size > 1 << 20) {
+        this.disconnect();
+        return;
+      }
       const totalPacketLength = 4 + size;
 
       if (this.buffer.length < totalPacketLength) {

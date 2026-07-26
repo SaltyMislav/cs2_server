@@ -33,9 +33,16 @@ MAP="${1:-$DEFAULT_MAP}"
 MAX_PLAYERS=$(jq -r '.server.maxPlayers // 12' "$CONFIG_FILE")
 
 INSTANCE="${CS2_INSTANCE:-1}"
-PORT=$(jq -r ".instances.\"$INSTANCE\".port // 27015" "$CONFIG_FILE")
-TV_PORT=$(jq -r ".instances.\"$INSTANCE\".tvPort // 27020" "$CONFIG_FILE")
-HOSTNAME=$(jq -r ".instances.\"$INSTANCE\".hostname // \"CS2 Tournament Server $INSTANCE\"" "$CONFIG_FILE")
+if ! [[ "$INSTANCE" =~ ^[0-9]+$ ]]; then
+    echo "[ERROR] CS2_INSTANCE must be a number (got: $INSTANCE)"
+    exit 1
+fi
+# Defaults step by 10 per instance (27015/27020, 27025/27030, ...) matching
+# start_server.ps1 — a fixed fallback made every instance collide on 27015.
+PORT=$(jq -r ".instances.\"$INSTANCE\".port // $((27015 + (INSTANCE - 1) * 10))" "$CONFIG_FILE")
+TV_PORT=$(jq -r ".instances.\"$INSTANCE\".tvPort // $((27020 + (INSTANCE - 1) * 10))" "$CONFIG_FILE")
+# Not HOSTNAME — that would clobber bash's own variable for the machine name
+SERVER_HOSTNAME=$(jq -r ".instances.\"$INSTANCE\".hostname // \"CS2 Tournament Server $INSTANCE\"" "$CONFIG_FILE")
 RCON_PASSWORD=$(jq -r ".instances.\"$INSTANCE\".rconPassword // empty" "$CONFIG_FILE")
 SV_PASSWORD=$(jq -r ".instances.\"$INSTANCE\".svPassword // empty" "$CONFIG_FILE")
 GSLT_TOKEN=$(jq -r ".instances.\"$INSTANCE\".gsltToken // empty" "$CONFIG_FILE")
@@ -44,6 +51,12 @@ GSLT_TOKEN=$(jq -r ".instances.\"$INSTANCE\".gsltToken // empty" "$CONFIG_FILE")
 LAN_MODE=$(jq -r '.server.lanMode // true' "$CONFIG_FILE")
 SV_LAN=1
 if [[ "$LAN_MODE" == "false" ]]; then SV_LAN=0; fi
+
+# Gamemode from config.json — 0/1 = Competitive 5v5, 0/2 = Wingman. Matches
+# the dashboard launcher; previously hardcoded, so the script path could
+# never start a Wingman server regardless of config.
+GAME_TYPE=$(jq -r '.server.gameType // 0' "$CONFIG_FILE")
+GAME_MODE=$(jq -r '.server.gameMode // 1' "$CONFIG_FILE")
 
 # Verify server exists
 if [[ ! -f "$SERVER_DIR/game/bin/linuxsteamrt64/cs2" ]]; then
@@ -66,10 +79,12 @@ echo ""
 
 cd "$SERVER_DIR"
 
-EXTRA_ARGS=""
-if [[ -n "$RCON_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +rcon_password $RCON_PASSWORD"; fi
-if [[ -n "$SV_PASSWORD" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_password $SV_PASSWORD"; fi
-if [[ -n "$GSLT_TOKEN" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_setsteamaccount $GSLT_TOKEN"; fi
+# Array, not a string: a password containing a space or glob character must
+# stay one argument instead of being word-split at the call site.
+EXTRA_ARGS=()
+if [[ -n "$RCON_PASSWORD" ]]; then EXTRA_ARGS+=(+rcon_password "$RCON_PASSWORD"); fi
+if [[ -n "$SV_PASSWORD" ]]; then EXTRA_ARGS+=(+sv_password "$SV_PASSWORD"); fi
+if [[ -n "$GSLT_TOKEN" ]]; then EXTRA_ARGS+=(+sv_setsteamaccount "$GSLT_TOKEN"); fi
 
 "$SERVER_DIR/game/bin/linuxsteamrt64/cs2" \
     -dedicated \
@@ -77,15 +92,15 @@ if [[ -n "$GSLT_TOKEN" ]]; then EXTRA_ARGS="$EXTRA_ARGS +sv_setsteamaccount $GSL
     -usercon \
     -port "$PORT" \
     -maxplayers "$MAX_PLAYERS" \
-    +game_type 0 \
-    +game_mode 1 \
+    +game_type "$GAME_TYPE" \
+    +game_mode "$GAME_MODE" \
     +map "$MAP" \
     +exec server.cfg \
     +tv_port "$TV_PORT" \
     +tv_enable 1 \
-    +hostname "$HOSTNAME" \
+    +hostname "$SERVER_HOSTNAME" \
     +sv_lan "$SV_LAN" \
-    $EXTRA_ARGS
+    ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 # =============================================================================
 # All settings are read from config.json.

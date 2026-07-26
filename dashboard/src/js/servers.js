@@ -436,7 +436,7 @@ registerPage('servers', {
       ? ` <strong class="text-accent">${esc(info.team1Score)}&nbsp;:&nbsp;${esc(info.team2Score)}</strong>`
       : '';
     const mismatch = info.mismatch
-      ? ` <span style="color:var(--warning,#f0ad4e)" title="Live matchid ${esc(info.liveMatchid)} differs from dashboard's ${esc(info.matchid)}">&#9888; drift</span>`
+      ? ` <span style="color:var(--warning)" title="Live matchid ${esc(info.liveMatchid)} differs from dashboard's ${esc(info.matchid)}">&#9888; drift</span>`
       : '';
     const tooltip = info.external
       ? `external matchid ${esc(info.matchid)}`

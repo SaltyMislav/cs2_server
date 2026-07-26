@@ -166,6 +166,10 @@ class HealthCheck {
   }
 
   static checkPort(port) {
+    // Port lands inside a RegExp — anything non-numeric would be treated as
+    // pattern syntax (renderer passes this value straight from a form field).
+    port = parseInt(port, 10);
+    if (!Number.isFinite(port) || port <= 0 || port > 65535) return { free: true };
     try {
       const out = execSync('netstat -ano', {
         encoding: 'utf8',
